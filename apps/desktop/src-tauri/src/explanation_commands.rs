@@ -142,3 +142,24 @@ async fn run_model_job<T: Send + 'static>(
     runtime.finish(&job_id);
     result?
 }
+
+#[tauri::command]
+pub async fn overview_run(
+    connection: diffkin_domain::LocalApiConnection,
+    model: String,
+    prompt_template: String,
+    context: diffkin_domain::OverviewContext,
+    job_id: String,
+    state: State<'_, Shared>,
+    explanations: State<'_, Explanations>,
+) -> Result<diffkin_domain::OverviewAnswer, RepositoryError> {
+    run_model_job(
+        state.inner(),
+        explanations.gate.clone(),
+        job_id,
+        move |token| {
+            diffkin_explanation::overview(&connection, &model, &prompt_template, context, token)
+        },
+    )
+    .await
+}

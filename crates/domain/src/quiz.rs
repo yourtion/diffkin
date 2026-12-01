@@ -29,6 +29,8 @@ pub struct QuizRequest {
     pub model: String,
     #[ts(optional)]
     pub connection: Option<LocalApiConnection>,
+    #[ts(optional)]
+    pub prompt_template: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS)]

@@ -9,7 +9,7 @@ use std::{
 };
 
 fn endpoint(base: &str) -> Result<Url, RepositoryError> {
-    let bad = || invalid("请填写本机 HTTP API 基础地址，例如 http://127.0.0.1:11434/v1");
+    let bad = || invalid("请填写 HTTPS API 基础地址，或本机 HTTP 地址");
     let mut url = Url::parse(base.trim()).map_err(|_| bad())?;
     let local = url.host_str().is_some_and(|host| {
         host == "localhost"
@@ -19,8 +19,8 @@ fn endpoint(base: &str) -> Result<Url, RepositoryError> {
                 .is_ok_and(|ip| ip.is_loopback())
     });
     if base.len() > 2048
-        || !local
-        || url.scheme() != "http"
+        || url.host_str().is_none()
+        || !(url.scheme() == "https" || (local && url.scheme() == "http"))
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
@@ -44,7 +44,7 @@ pub(super) fn generate(
 ) -> Result<Value, RepositoryError> {
     let url = endpoint(&connection.base_url)?;
     if model.trim().is_empty() {
-        return Err(invalid("请填写本机 API 的模型名称"));
+        return Err(invalid("请填写模型 API 的模型名称"));
     }
     let key = connection.api_key.as_deref().unwrap_or("");
     if key.len() > 4096 || !key.bytes().all(|b| b.is_ascii_graphic()) {
@@ -53,7 +53,7 @@ pub(super) fn generate(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|_| invalid("无法启动本机 API 连接"))?;
+        .map_err(|_| invalid("无法启动模型 API 连接"))?;
     runtime.block_on(async {
         let call = request(url, model, key, task);
         tokio::pin!(call);
@@ -78,10 +78,10 @@ async fn request(
     task: ModelTask,
 ) -> Result<Value, RepositoryError> {
     let io = || RepositoryError::IoFailure {
-        message: "无法连接本机 API，请确认服务已启动并检查地址".into(),
+        message: "无法连接模型 API，请检查服务地址与网络连接".into(),
     };
     let timeout = || RepositoryError::BudgetExceeded {
-        message: "本机 API 请求超时".into(),
+        message: "模型 API 请求超时".into(),
     };
     let transport = |e: reqwest::Error| if e.is_timeout() { timeout() } else { io() };
     let client = Client::builder()
@@ -102,7 +102,7 @@ async fn request(
         "stream": false,
         "messages": [
             {"role": "system", "content": format!("{}\n只返回 JSON。输出 schema：{}", task.instructions, task.schema)},
-            {"role": "user", "content": task.input.to_string()}
+            {"role": "user", "content": task.input.as_str().map(str::to_owned).unwrap_or_else(|| task.input.to_string())}
         ]
     }));
     if !key.is_empty() {
@@ -111,7 +111,7 @@ async fn request(
     let mut response = request.send().await.map_err(transport)?;
     if !response.status().is_success() {
         return Err(invalid(format!(
-            "本机 API 返回 HTTP {}，请检查地址、模型和密钥",
+            "模型 API 返回 HTTP {}，请检查地址、模型和密钥",
             response.status().as_u16()
         )));
     }
@@ -119,12 +119,12 @@ async fn request(
     while let Some(chunk) = response.chunk().await.map_err(transport)? {
         if bytes.len() + chunk.len() > 512 * 1024 {
             return Err(RepositoryError::BudgetExceeded {
-                message: "本机 API 响应超过 512 KiB".into(),
+                message: "模型 API 响应超过 512 KiB".into(),
             });
         }
         bytes.extend_from_slice(&chunk);
     }
-    let malformed = || invalid("本机 API 未返回包含文本的 Chat Completions 响应");
+    let malformed = || invalid("模型 API 未返回包含文本的 Chat Completions 响应");
     let result: Value = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
     let choice = &result["choices"][0];
     if choice["finish_reason"]
@@ -150,11 +150,12 @@ mod tests {
     };
 
     #[test]
-    fn accepts_only_loopback_base_urls_without_credentials() {
+    fn accepts_https_and_loopback_http_without_embedded_credentials() {
         for base in [
             "http://127.0.0.1:11434/v1/",
             "http://[::1]/v1",
             "http://localhost/v1",
+            "https://models.example/v1",
         ] {
             assert_eq!(endpoint(base).unwrap().path(), "/v1/chat/completions");
         }
@@ -165,6 +166,7 @@ mod tests {
             "http://127.0.0.1/?key=secret",
             "http://localhost#test",
             "file:///tmp/f",
+            "https://user:pw@models.example/v1",
         ] {
             assert!(endpoint(base).is_err());
         }
@@ -237,9 +239,17 @@ mod tests {
                 reader.read_exact(&mut body).unwrap();
                 let data: Value = serde_json::from_slice(&body).unwrap();
                 assert_eq!(data["model"], "test-model");
-                assert_eq!(data["messages"][1]["content"], r#"{"frozen":true}"#);
+                assert_eq!(
+                    data["messages"][1]["content"],
+                    if key.is_some() {
+                        "查看 src/a：{{path}}"
+                    } else {
+                        r#"{"frozen":true}"#
+                    }
+                );
                 let body = if status == 200 {
-                    json!({"choices":[{"finish_reason":"stop","message":{"content":"{\"verified\":true}"}}]}).to_string()
+                    let answer = json!({"summary":"已核对", "reviewPoints":["src/a"]});
+                    json!({"choices":[{"finish_reason":"stop","message":{"content":answer.to_string()}}]}).to_string()
                 } else {
                     "private response detail".into()
                 };
@@ -249,24 +259,39 @@ mod tests {
                 base_url: format!("http://{address}/v1"),
                 api_key: key.map(String::from),
             };
-            let result = generate(
-                &connection,
-                "test-model",
-                ModelTask {
-                    instructions: "system",
-                    schema: json!({}),
-                    input: json!({"frozen":true}),
-                    timeout: Duration::from_secs(3),
-                },
-                &AtomicBool::new(false),
-            );
-            server.join().unwrap();
+            let cancel = AtomicBool::new(false);
             if status == 200 {
-                assert_eq!(result.unwrap(), json!({"verified":true}));
+                let result = crate::overview(
+                    &connection,
+                    "test-model",
+                    "查看 {{files}}：{{diff}}",
+                    diffkin_domain::OverviewContext {
+                        scope: "当前比较".into(),
+                        summary: "1 个文件".into(),
+                        files: "src/a".into(),
+                        diff: "{{path}}".into(),
+                    },
+                    &cancel,
+                )
+                .unwrap();
+                assert_eq!(result.summary, "已核对");
+                assert_eq!(result.review_points, ["src/a"]);
             } else {
+                let result = generate(
+                    &connection,
+                    "test-model",
+                    ModelTask {
+                        instructions: "system",
+                        schema: json!({}),
+                        input: json!({"frozen":true}),
+                        timeout: Duration::from_secs(3),
+                    },
+                    &cancel,
+                );
                 let error = result.unwrap_err().to_string();
                 assert!(error.contains("401") && !error.contains("private response detail"));
             }
+            server.join().unwrap();
         }
     }
 }

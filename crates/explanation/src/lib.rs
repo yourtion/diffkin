@@ -1,6 +1,8 @@
 #[cfg(unix)]
 mod acp;
 mod local_api;
+mod prompt;
+pub use prompt::overview;
 mod process;
 pub mod quiz;
 
@@ -428,7 +430,10 @@ pub fn explain(
         ModelTask {
             instructions: INSTRUCTIONS,
             schema: schema(),
-            input: json!({"path":context.path,"selection":context.title,"before":context.before,"after":context.after,"question":request.question}),
+            input: prompt::render(
+                request.prompt_template.as_deref(),
+                json!({"path":context.path,"selection":context.title,"before":context.before,"after":context.after,"question":request.question}),
+            )?,
             timeout: Duration::from_secs(120),
         },
         cancel,
@@ -461,7 +466,7 @@ fn generate(
     }
     if provider == ExplanationProvider::Openai {
         return local_api::generate(
-            connection.ok_or_else(|| invalid("请填写本机 API 地址"))?,
+            connection.ok_or_else(|| invalid("请填写 API 地址"))?,
             model,
             task,
             cancel,

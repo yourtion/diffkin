@@ -3,7 +3,7 @@ import type { ExplanationProvider } from "@diffkin/protocol";
 export const providerNames: Record<ExplanationProvider, string> = {
   codex: "Codex",
   claude: "Claude Code",
-  openai: "本机 OpenAI 兼容 API",
+  openai: "OpenAI 兼容 API",
   pi: "Pi",
   trae: "Trae CLI",
   acp: "自定义 ACP 工具",
@@ -13,18 +13,20 @@ const storageKey = "diffkin.ai.v1";
 const defaults = { baseUrl: "http://127.0.0.1:11434/v1", model: "" };
 let credential = { baseUrl: "", key: "" };
 
-export function localEndpoint(value: string) {
+export function apiEndpoint(value: string) {
   try {
     const url = new URL(value);
     return (
-      url.protocol === "http:" &&
+      !!url.hostname &&
       !url.username &&
       !url.password &&
       !url.search &&
       !url.hash &&
-      (url.hostname === "localhost" ||
-        url.hostname === "[::1]" ||
-        /^127\.\d+\.\d+\.\d+$/.test(url.hostname))
+      (url.protocol === "https:" ||
+        (url.protocol === "http:" &&
+          (url.hostname === "localhost" ||
+            url.hostname === "[::1]" ||
+            /^127\.\d+\.\d+\.\d+$/.test(url.hostname))))
     );
   } catch {
     return false;
@@ -41,7 +43,7 @@ export function aiSettings(): {
     return {
       provider: Object.hasOwn(providerNames, saved.provider) ? saved.provider : null,
       baseUrl:
-        typeof saved.baseUrl === "string" && localEndpoint(saved.baseUrl)
+        typeof saved.baseUrl === "string" && apiEndpoint(saved.baseUrl)
           ? saved.baseUrl
           : defaults.baseUrl,
       model: typeof saved.model === "string" ? saved.model : "",
@@ -59,7 +61,7 @@ export function rememberSettings(provider: ExplanationProvider, baseUrl: string,
       JSON.stringify({
         ...settings,
         provider,
-        ...(provider === "openai" && localEndpoint(baseUrl) ? { baseUrl, model } : {}),
+        ...(provider === "openai" && apiEndpoint(baseUrl) ? { baseUrl, model } : {}),
       }),
     );
   } catch {

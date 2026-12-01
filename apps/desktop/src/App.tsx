@@ -8,11 +8,13 @@ import type {
   FileSummary,
   WorkspaceSession,
   EvidenceBasis,
+  RepositorySnapshot,
 } from "@diffkin/protocol";
 import { client, desktopAvailable, Generation, message, type DiffkinClient } from "./lib/client";
 import { FileAnalysisCache } from "./lib/file-analysis-cache";
 import { usePreferences } from "./lib/use-preferences";
 import { PreferencesPanel } from "./components/PreferencesPanel";
+import { ChangeOverview } from "./components/ChangeOverview";
 import { ChangeNavigator } from "./components/ChangeNavigator";
 import { LargeFileViewer, needsSegments } from "./components/LargeFileViewer";
 import { DiffViewer } from "./components/DiffViewer";
@@ -99,6 +101,10 @@ export function App({
   const [validationMounted, setValidationMounted] = useState(false);
   const [savingReview, setSavingReview] = useState(false);
   const [manifest, setManifest] = useState<ComparisonManifest | null>(null);
+  const [overview, setOverview] = useState(true);
+  const overviewTrigger = useRef<HTMLElement | null>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const overviewHeading = useRef<HTMLHeadingElement>(null);
   const [selectedFile, setSelectedFile] = useState<FileSummary | null>(null);
   const repositoryViews = useRef(
     new Map<string, { manifest: ComparisonManifest; file: FileSummary }>(),
@@ -136,7 +142,6 @@ export function App({
   const [recoverScope, setRecoverScope] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const filesButton = useRef<HTMLButtonElement>(null);
-  const workspaceTabs = useRef<HTMLElement>(null);
   const pathInput = useRef<HTMLInputElement>(null);
   const pickerButton = useRef<HTMLButtonElement>(null);
   const files = manifest?.files;
@@ -226,6 +231,7 @@ export function App({
   }
   async function selectFile(file: FileSummary, snapshot = manifest, fromHistory = false) {
     if (!snapshot) return;
+    setOverview(false);
     if (!fromHistory)
       setHistory((current) => {
         if (current.snapshot === snapshot.id && current.files[current.index]?.id === file.id)
@@ -305,7 +311,7 @@ export function App({
       request.head = request.head || null;
     }
     const sameRepository = isCurrentRepository(request.repository);
-    const previousPath = sameRepository ? selectedFile?.path : undefined;
+    const previousPath = refresh && !overview && sameRepository ? selectedFile?.path : undefined;
     if ((manifest || workspaceSession) && !sameRepository) leaveComparison();
     setCapturing(true);
     try {
@@ -336,17 +342,15 @@ export function App({
         recent: [...new Set([request.repository, ...current.recent])].slice(0, 8),
       }));
       setShowCompareSettings(false);
-      if (!refresh) requestAnimationFrame(() => filesButton.current?.focus());
-      const next =
-        (result.repository === manifest?.repository
-          ? result.files.find((file) => file.path === previousPath)
-          : undefined) ?? result.files[0];
+      const next = previousPath && result.files.find((file) => file.path === previousPath);
       if (next) void selectFile(next, result);
       else {
         cancelOne(fileJob);
         fileGeneration.current.next();
         setLoadingFile(false);
         resetComparisonView();
+        setOverview(true);
+        requestAnimationFrame(() => overviewHeading.current?.focus({ preventScroll: true }));
       }
     } catch (cause) {
       if (captureGeneration.current.isCurrent(generation)) {
@@ -458,8 +462,17 @@ export function App({
   }
   function activateWorkspace(
     session: WorkspaceSession,
-    preferredRepository?: string,
-    ticket?: number,
+    {
+      preferredRepository,
+      ticket,
+      detail = true,
+      target,
+    }: {
+      preferredRepository?: string;
+      ticket?: number;
+      detail?: boolean;
+      target?: { snapshot: ComparisonManifest; file: FileSummary };
+    },
   ) {
     if (ticket !== undefined && !captureGeneration.current.isCurrent(ticket)) return;
     // A ticket denotes a restore or capture. Switching repository tabs stays within the snapshot.
@@ -480,31 +493,45 @@ export function App({
     setRepositoryId(selected?.repositoryId ?? null);
     rememberWorkspace(session.config.id, selected?.repositoryId ?? null);
     const previous = selected && repositoryViews.current.get(selected.repositoryId);
-    const visibleManifest = previous?.manifest ?? selected?.manifest ?? null;
-    const nextFile = previous?.file ?? visibleManifest?.files[0];
+    const visibleManifest = target?.snapshot ?? previous?.manifest ?? selected?.manifest ?? null;
+    const nextFile = target?.file ?? previous?.file ?? visibleManifest?.files[0];
     setManifest(visibleManifest);
     resetComparisonView();
-    setError(selected?.error ? message(selected.error) : null);
+    setError(detail && selected?.error ? message(selected.error) : null);
     const config = session.config.repositories.find((repo) => repo.id === selected?.repositoryId);
     setAppliedSpec(config?.spec ?? null);
     setDraft(null);
     setShowCompareSettings(false);
     if (config) settings.update((current) => ({ ...current, spec: config.spec }));
-    if (nextFile && visibleManifest) void selectFile(nextFile, visibleManifest);
+    setOverview(!detail);
+    if (detail && nextFile && visibleManifest) void selectFile(nextFile, visibleManifest);
   }
   function enterWorkspace(session: WorkspaceSession, ticket?: number) {
     if (ticket !== undefined && !captureGeneration.current.isCurrent(ticket)) return;
     const last = lastViewedWorkspace();
     const preferred = session.config.id === last?.id ? last.repositoryId : null;
-    activateWorkspace(session, preferred ?? undefined, ticket);
+    activateWorkspace(session, {
+      preferredRepository: preferred ?? undefined,
+      ticket,
+      detail: false,
+    });
     setWorkspacePage(session.activeSnapshotId ? "review" : "settings");
     setShowPreferences(false);
     if (session.activeSnapshotId)
-      requestAnimationFrame(() =>
-        workspaceTabs.current
-          ?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
-          ?.focus(),
-      );
+      requestAnimationFrame(() => overviewHeading.current?.focus({ preventScroll: true }));
+  }
+  function returnToOverview() {
+    cancelOne(fileJob);
+    fileGeneration.current.next();
+    setLoadingFile(false);
+    setError(null);
+    setAiPanel(null);
+    setOverview(true);
+    requestAnimationFrame(() => {
+      const trigger = overviewTrigger.current;
+      if (trigger?.isConnected && trigger.offsetWidth) trigger.focus({ preventScroll: true });
+      else overviewHeading.current?.focus({ preventScroll: true });
+    });
   }
   function updateWorkspace(session: WorkspaceSession) {
     setWorkspaceSession((current) =>
@@ -532,7 +559,11 @@ export function App({
       );
       if (!captureGeneration.current.isCurrent(ticket)) return;
       captureJob.current = null;
-      activateWorkspace(session, repositoryId ?? undefined, ticket);
+      activateWorkspace(session, {
+        preferredRepository: repositoryId ?? undefined,
+        ticket,
+        detail: !overview,
+      });
     } catch (cause) {
       if (captureGeneration.current.isCurrent(ticket)) {
         captureJob.current = null;
@@ -610,6 +641,7 @@ export function App({
           backToReview();
         return;
       }
+      if (overview) return;
       if ((e.metaKey || e.ctrlKey) && e.key === "p") {
         e.preventDefault();
         setShowFiles(true);
@@ -661,15 +693,29 @@ export function App({
   const activeRepository = activeWorkspace?.repositories.find(
     (repo) => repo.repositoryId === repositoryId,
   );
+  const singleRepository = useMemo<RepositorySnapshot[]>(
+    () =>
+      manifest
+        ? [
+            {
+              repositoryId: manifest.repository,
+              label:
+                manifest.repository.split(/[\\/]/).filter(Boolean).at(-1) || manifest.repository,
+              manifest,
+              error: null,
+            },
+          ]
+        : [],
+    [manifest],
+  );
+  const overviewRepos = activeWorkspace?.repositories ?? singleRepository;
   const setupVisible =
     !validationOpen &&
     workspacePage === "review" &&
     (showCompareSettings || (!manifest && !workspaceSession));
-  const reviewing =
-    !!manifest &&
-    !validationOpen &&
-    !setupVisible &&
-    (workspacePage === "review" || workspacePage === "settings");
+  const reviewing = !!manifest && !validationOpen && !setupVisible && workspacePage === "review";
+  const overviewVisible =
+    overview && !validationOpen && !setupVisible && workspacePage === "review";
   const sources = manifest
     ? diffSources(
         manifest,
@@ -759,22 +805,30 @@ export function App({
         <WorkspaceHome
           available={available}
           onCreate={() => setWorkspacePage("create")}
+          recentRepositories={recent}
+          onCompare={(repository) => {
+            editComparison(!repository);
+            if (repository) setDraft({ ...settings.preferences.spec, repository });
+          }}
           onBegin={beginComparisonOperation}
           onOpen={enterWorkspace}
         />
       )}
       {activeWorkspace &&
+        (!overview || showWorkspace) &&
         !validationOpen &&
         !setupVisible &&
         (workspacePage === "review" || workspacePage === "settings") && (
-          <nav ref={workspaceTabs} className="workspace-tabs" aria-label="工作区仓库">
+          <nav className="workspace-tabs" aria-label="工作区仓库">
             <strong>{workspaceSession?.config.name}</strong>
             {activeWorkspace.repositories.map((repo) => (
               <button
                 key={repo.repositoryId}
                 className={repo.error ? "repository-error" : ""}
                 aria-pressed={repositoryId === repo.repositoryId}
-                onClick={() => activateWorkspace(workspaceSession!, repo.repositoryId)}
+                onClick={() =>
+                  activateWorkspace(workspaceSession!, { preferredRepository: repo.repositoryId })
+                }
               >
                 {repo.label}
                 <small>
@@ -796,24 +850,46 @@ export function App({
             </button>
           </nav>
         )}
-      {reviewing && (
+      {(reviewing ||
+        (activeWorkspace && !validationOpen && workspacePage === "review" && !setupVisible)) && (
         <div className="review-context" aria-label="当前比较">
-          <button
-            ref={filesButton}
-            aria-expanded={showFiles}
-            aria-controls="review-files"
-            onClick={() => setShowFiles(!showFiles)}
-          >
-            变更文件 · {manifest.totalFiles}
-          </button>
-          <strong title={manifest.repository}>
-            {manifest.repository.split(/[\\/]/).filter(Boolean).at(-1)}
+          {!overview && (
+            <button ref={backButton} onClick={returnToOverview}>
+              ← 返回总览
+            </button>
+          )}
+          {!overview && manifest && (
+            <button
+              ref={filesButton}
+              aria-expanded={showFiles}
+              aria-controls="review-files"
+              onClick={() => setShowFiles(!showFiles)}
+            >
+              变更文件 · {manifest.totalFiles}
+            </button>
+          )}
+          <strong title={manifest?.repository}>
+            {workspaceSession && overview
+              ? workspaceSession.config.name
+              : manifest?.repository.split(/[\\/]/).filter(Boolean).at(-1)}
           </strong>
-          <span>{modeNames[manifest.mode]}</span>
-          <code title={`${manifest.baseLabel} → ${manifest.headLabel}`}>
-            {sources?.map((side) => side.name).join(" → ")}
+          <span>
+            {workspaceSession && overview
+              ? `${overviewRepos.length} 个仓库`
+              : manifest && modeNames[manifest.mode]}
+          </span>
+          <code title={manifest ? `${manifest.baseLabel} → ${manifest.headLabel}` : undefined}>
+            {(!workspaceSession || !overview) && sources?.map((side) => side.name).join(" → ")}
             {!workspaceSession && appliedSpec?.pathScope && ` · ${appliedSpec.pathScope}`}
           </code>
+          {workspaceSession && overview && (
+            <button
+              disabled={capturing || workspaceBusy}
+              onClick={() => setWorkspacePage("settings")}
+            >
+              工作区设置
+            </button>
+          )}
           {!workspaceSession && (
             <button
               ref={editButton}
@@ -832,31 +908,35 @@ export function App({
             {workspaceSession ? "刷新工作区" : "刷新比较"}
           </button>
           {pending && <button onClick={cancel}>取消</button>}
-          <button
-            disabled={history.index <= 0}
-            onClick={() => browseHistory(-1)}
-            aria-label="浏览历史后退"
-          >
-            ←
-          </button>
-          <button
-            disabled={history.index >= history.files.length - 1}
-            onClick={() => browseHistory(1)}
-            aria-label="浏览历史前进"
-          >
-            →
-          </button>
-          <button onClick={() => void nextUnreviewed()}>下个未审查</button>
-          <button
-            aria-expanded={showDetails}
-            aria-controls="review-details"
-            onClick={() => {
-              setAiPanel(null);
-              setShowDetails(!showDetails);
-            }}
-          >
-            变更详情
-          </button>
+          {!overview && manifest && (
+            <>
+              <button
+                disabled={history.index <= 0}
+                onClick={() => browseHistory(-1)}
+                aria-label="浏览历史后退"
+              >
+                ←
+              </button>
+              <button
+                disabled={history.index >= history.files.length - 1}
+                onClick={() => browseHistory(1)}
+                aria-label="浏览历史前进"
+              >
+                →
+              </button>
+              <button onClick={() => void nextUnreviewed()}>下个未审查</button>
+              <button
+                aria-expanded={showDetails}
+                aria-controls="review-details"
+                onClick={() => {
+                  setAiPanel(null);
+                  setShowDetails(!showDetails);
+                }}
+              >
+                变更详情
+              </button>
+            </>
+          )}
         </div>
       )}
       {setupVisible && (
@@ -917,16 +997,46 @@ export function App({
             )}
           </p>
         )}
-      {reviewing && (
+      {reviewing && (!overview || overviewRepos.length === 1) && (
         <CaptureNotices
           key={`${manifest.repository}:${manifest.id}`}
           warnings={manifest.warnings}
         />
       )}
+      {(manifest || activeWorkspace) && (
+        <ChangeOverview
+          key={activeWorkspace?.id ?? manifest?.id}
+          api={api}
+          cache={fileCache}
+          headingRef={overviewHeading}
+          repositories={overviewRepos}
+          visible={overviewVisible}
+          title={workspaceSession?.config.name ?? overviewRepos[0]?.label ?? ""}
+          onUnavailable={(repo) => {
+            if (workspaceSession)
+              activateWorkspace(workspaceSession, { preferredRepository: repo.repositoryId });
+          }}
+          onFile={(entry) => {
+            overviewTrigger.current = document.activeElement as HTMLElement | null;
+            if (workspaceSession)
+              activateWorkspace(workspaceSession, {
+                preferredRepository: entry.repository.repositoryId,
+                target: entry,
+              });
+            else {
+              // Preserve normal pagination until a path beyond the loaded page is opened.
+              if (!manifest?.files.some((file) => file.id === entry.file.id))
+                setManifest(entry.snapshot);
+              void selectFile(entry.file, entry.snapshot);
+            }
+            requestAnimationFrame(() => backButton.current?.focus());
+          }}
+        />
+      )}
       <div
         className={`workspace ${!manifest ? "unopened" : ""}`}
         aria-busy={pending !== null}
-        hidden={!reviewing}
+        hidden={!reviewing || overview}
       >
         <nav id="review-files" hidden={!showFiles} className="files-panel" aria-label="变更文件">
           <div className="panel-heading">
@@ -953,7 +1063,7 @@ export function App({
           )}
           <ChangeNavigator
             files={visibleFiles}
-            visible={showFiles && reviewing}
+            visible={showFiles && reviewing && !overview}
             snapshotId={manifest?.id}
             selected={selectedFile?.id}
             query={filter}
@@ -1232,10 +1342,10 @@ export function App({
                 : "就绪"}
         </span>
         <span>
-          {manifest
+          {manifest && !overview && reviewing
             ? `${manifest.files.filter(isReviewed).length} / ${manifest.totalFiles} 已审查 · `
             : ""}
-          源码留在本机 · 比较不执行脚本
+          本机比较 · AI 按需发送
         </span>
       </footer>
     </main>

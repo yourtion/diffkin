@@ -34,6 +34,8 @@ pub struct ExplanationRequest {
     pub model: String,
     #[ts(optional)]
     pub connection: Option<LocalApiConnection>,
+    #[ts(optional)]
+    pub prompt_template: Option<String>,
     pub question: String,
 }
 
@@ -101,4 +103,20 @@ pub struct ExplanationResult {
     pub prepared_id: String,
     pub provider: ExplanationProvider,
     pub explanation: CodeExplanation,
+}
+
+#[derive(Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OverviewContext {
+    pub scope: String,
+    pub summary: String,
+    pub files: String,
+    pub diff: String,
+}
+
+#[derive(Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OverviewAnswer {
+    pub summary: String,
+    pub review_points: Vec<String>,
 }

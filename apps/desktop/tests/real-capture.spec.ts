@@ -1,3 +1,4 @@
+import { openOverviewFile } from "./overview-helpers";
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import type { ComparisonManifest, FileAnalysis } from "@diffkin/protocol";
@@ -17,6 +18,7 @@ for (const input of inputs) {
       Object.defineProperty(window, "__TAURI_INTERNALS__", {
         value: {
           invoke: async (command: string, args: Record<string, unknown>) => {
+            if (command === "preferences_save" || command === "preferences_load") return null;
             if (command === "cancel_job") return;
             if (command === "open_comparison") return capture.manifest;
             if (command === "preview_file")
@@ -33,6 +35,16 @@ for (const input of inputs) {
     await page.getByRole("button", { name: "单仓库比较", exact: true }).click();
     await page.getByLabel("Git 仓库路径").fill(capture.manifest.repository);
     await page.getByRole("button", { name: "开始比较", exact: true }).click();
+    await expect(page.locator(".overview-total strong")).toHaveText(
+      capture.manifest.totalFiles.toLocaleString(),
+    );
+    await page.screenshot({ path: `test-results/overview-${input.split("/").at(-1)}.png` });
+    const firstArea = page.locator(".impact-groups button").first();
+    await firstArea.click();
+    const reader = page.getByRole("region", { name: "所选范围的差异" });
+    await expect(reader.locator(".reading-excerpt").first()).not.toContainText("正在读取改动");
+    await page.screenshot({ path: `test-results/split-${input.split("/").at(-1)}.png` });
+    await openOverviewFile(page);
     await page.getByRole("button", { name: "变更详情", exact: true }).click();
     for (const file of capture.manifest.files) {
       await page.getByLabel("筛选文件").fill(file.path);

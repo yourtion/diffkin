@@ -137,7 +137,7 @@ test("changing a comparison uses a draft and refresh only uses the applied selec
   const start = page.getByRole("button", { name: "开始比较" });
   const edit = page.getByRole("button", { name: "更改比较" });
   const refresh = page.getByRole("button", { name: "刷新比较" });
-  const nav = page.getByRole("navigation", { name: "变更文件" });
+  const nav = page.getByRole("region", { name: "变更总览" });
   await expect(nav).toBeHidden();
   await path.fill("/projects/diffkin");
   await page.screenshot({ path: "test-results/comparison-setup.png" });

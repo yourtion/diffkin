@@ -6,11 +6,15 @@ import { lastViewedWorkspace, workspaceClient } from "../lib/workspace-client";
 export function WorkspaceHome({
   available,
   onCreate,
+  onCompare,
+  recentRepositories,
   onBegin,
   onOpen,
 }: {
   available: boolean;
   onCreate: () => void;
+  onCompare: (repository?: string) => void;
+  recentRepositories: string[];
   onBegin: () => number;
   onOpen: (session: WorkspaceSession, ticket: number) => void;
 }) {
@@ -59,13 +63,18 @@ export function WorkspaceHome({
       <div className="comparison-setup workspace-home">
         <div className="workspace-home-heading">
           <h2 id="workspace-home-title">我的工作区</h2>
-          <button
-            className={items?.length ? undefined : "primary"}
-            disabled={!available || !!opening}
-            onClick={onCreate}
-          >
-            新建工作区
-          </button>
+          <div className="home-actions">
+            <button disabled={!available || !!opening} onClick={() => onCompare()}>
+              比较仓库…
+            </button>
+            <button
+              className={items?.length ? undefined : "primary"}
+              disabled={!available || !!opening}
+              onClick={onCreate}
+            >
+              新建工作区
+            </button>
+          </div>
         </div>
         {items?.length ? (
           <ul aria-label="已保存工作区">
@@ -89,6 +98,21 @@ export function WorkspaceHome({
         ) : available && !error ? (
           <output>正在读取已保存的工作区…</output>
         ) : null}
+        {recentRepositories.length > 0 && (
+          <section className="home-recent" aria-label="最近比较的仓库">
+            <h3>最近比较的仓库</h3>
+            <ul>
+              {recentRepositories.map((path) => (
+                <li key={path}>
+                  <button disabled={!available || !!opening} onClick={() => onCompare(path)}>
+                    <strong>{path.split(/[\\/]/).filter(Boolean).at(-1) || path}</strong>
+                    <span>{path}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}{" "}

@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   ExplanationRequest,
+  OverviewContext,
+  OverviewAnswer,
+  LocalApiConnection,
   ExplanationResult,
   PreparedExplanation,
   PreparedQuiz,
@@ -27,5 +30,13 @@ export const explanationClient = {
   ): Promise<PreparedQuiz> => invoke("quiz_prepare", { comparisonId, fileId, rawStart, jobId }),
   generateQuiz: (request: QuizRequest, jobId: string): Promise<QuizResult> =>
     invoke("quiz_generate", { request, jobId }),
+  overview: (
+    connection: LocalApiConnection,
+    model: string,
+    promptTemplate: string,
+    context: OverviewContext,
+    jobId: string,
+  ): Promise<OverviewAnswer> =>
+    invoke("overview_run", { connection, model, promptTemplate, context, jobId }),
   cancel: (jobId: string): Promise<void> => invoke("cancel_job", { jobId }),
 };
