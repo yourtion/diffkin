@@ -174,3 +174,15 @@
 .repository-config .check input {
   width: auto;
 }
+.home-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.home-recent {
+  margin-top: 20px;
+}
+.home-recent h3 {
+  color: var(--muted);
+  margin-bottom: 8px;
+}

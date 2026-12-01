@@ -93,10 +93,15 @@
       );
       await painted();
       report.samples.push({ name: "capture-list", ms: performance.now() - start, iteration });
+      if (document.querySelector(".change-overview:not([hidden])")) {
+        button("文件索引").click();
+        await wait(() => document.querySelector(".overview-file"), "file index");
+        document.querySelector(".overview-file").click();
+      }
       await wait(ready, "first file analysis");
       await painted();
       if (document.querySelector("#review-files").hidden)
-        document.querySelector(".review-context button").click();
+        document.querySelector('.review-context [aria-controls="review-files"]').click();
       await painted();
       const files = [...document.querySelectorAll(".file-item")]
         .slice(0, 3)
@@ -202,7 +207,7 @@
     }
     if (config.layout) {
       if (!document.querySelector("#review-files").hidden)
-        document.querySelector(".review-context button").click();
+        document.querySelector('.review-context [aria-controls="review-files"]').click();
       report.layouts = [];
       for (const [width, height] of [
         [760, 540],

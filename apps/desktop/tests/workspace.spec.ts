@@ -1,3 +1,4 @@
+import { openOverviewFile } from "./overview-helpers";
 import { test, expect, type Page } from "@playwright/test";
 import type {
   WorkspaceConfig,
@@ -244,7 +245,7 @@ async function bridge(page: Page, delayed = false, targetPaging = false) {
   );
   await page.goto("/");
 }
-async function capture(page: Page) {
+async function capture(page: Page, detail = true) {
   await page.getByRole("button", { name: "新建工作区", exact: true }).click();
   await page.getByLabel("工作区名称", { exact: true }).fill("API + SDK + Web");
   await page.getByLabel("仓库 1 名称", { exact: true }).fill("API");
@@ -256,7 +257,8 @@ async function capture(page: Page) {
   await page.getByLabel("仓库 3 名称", { exact: true }).fill("Web");
   await page.getByLabel("仓库 3 路径", { exact: true }).fill("/fixtures/web");
   await page.getByRole("button", { name: "比较工作区", exact: true }).click();
-  await expect(page.getByRole("navigation", { name: "工作区仓库" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "变更总览" })).toBeVisible();
+  if (detail) await openOverviewFile(page);
 }
 
 test("workspace keeps same-path files and reviews separate, retains unchanged context", async ({
@@ -297,6 +299,7 @@ test("workspace keeps same-path files and reviews separate, retains unchanged co
   await page.screenshot({ path: "test-results/workspace-review.png", fullPage: true });
   await page.reload();
   await page.getByRole("button", { name: /API \+ SDK \+ Web/ }).click();
+  await openOverviewFile(page);
   await expect(page.getByRole("button", { name: "✓ 已审查此版本", exact: true })).toBeVisible();
   await expect(page.locator(".merge-host")).toContainText("value0 = 1");
 });
@@ -316,12 +319,14 @@ test("workspace refresh invalidates reviews and makes manual relations historica
   await page.getByRole("button", { name: "保存手工关联", exact: true }).click();
   await expect(page.locator(".manual-relations")).toContainText("当前快照关系");
   await page.getByRole("button", { name: "比较工作区", exact: true }).click();
+  await openOverviewFile(page);
   await expect(page.locator(".merge-host")).toContainText("value0 = 2");
   await expect(page.getByRole("button", { name: "标记已审查", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "工作区设置" }).click();
   await page.locator(".manual-relations summary").click();
   await expect(page.locator(".manual-relations")).toContainText("历史关系，待重新确认");
   await page.getByLabel("工作区历史快照").selectOption("workspace-snapshot-1");
+  await openOverviewFile(page);
   await expect(page.locator(".merge-host")).toContainText("value0 = 1");
   await expect(page.getByRole("button", { name: "✓ 已审查此版本", exact: true })).toBeVisible();
   const download = page.waitForEvent("download");
@@ -423,6 +428,7 @@ test("refresh keeps the active workspace and the selected repository", async ({ 
   await expect(page.getByRole("heading", { name: "我的工作区" })).toBeVisible();
   await page.screenshot({ path: "test-results/workspace-home.png" });
   await page.getByRole("button", { name: /上次打开 · 3 个仓库/ }).click();
+  await openOverviewFile(page, "SDK / src/shared.ts");
   await expect(sdk).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".merge-host")).toContainText("value1 = 2");
   expect(
@@ -455,6 +461,7 @@ test("commit comparison direction follows the selected workspace repository", as
   await page.getByRole("button", { name: "仓库 1 交换比较方向" }).click();
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.getByRole("button", { name: "比较工作区" }).click();
+  await openOverviewFile(page);
   const headings = page.locator(".source-headings");
   await expect(headings.locator("strong")).toHaveText(["main", "feature/login"]);
   await page.screenshot({ path: "test-results/workspace-revision-result.png" });
@@ -467,6 +474,7 @@ test("commit comparison direction follows the selected workspace repository", as
   await expect(page.getByText(/配置已保存/)).toBeVisible();
   await page.reload();
   await page.getByRole("list", { name: "已保存工作区" }).getByRole("button").click();
+  await openOverviewFile(page);
   await expect(headings.locator("strong")).toHaveText(["main", "feature/login"]);
   // A pre-migration snapshot has only frozen IDs, even if its current configuration has refs.
   await page.evaluate(() => {
@@ -476,6 +484,7 @@ test("commit comparison direction follows the selected workspace repository", as
   });
   await page.reload();
   await page.getByRole("list", { name: "已保存工作区" }).getByRole("button").click();
+  await openOverviewFile(page);
   await expect(headings.locator("strong")).toHaveText(["commit:base-0", "commit:head-0-1"]);
 });
 
@@ -491,7 +500,7 @@ test("a saved configuration opens from home before its first comparison", async 
   await page.getByRole("button", { name: /Backend.*尚未比较/ }).click();
   await expect(page.getByLabel("仓库 1 路径范围")).toHaveValue("services/auth");
   await page.getByRole("button", { name: "比较工作区" }).click();
-  await expect(page.getByRole("navigation", { name: "工作区仓库" })).toContainText("api");
+  await expect(page.getByRole("region", { name: "变更总览" })).toContainText("api");
   await expect(page.getByRole("region", { name: "多仓库工作区" })).toBeHidden();
 });
 
@@ -508,6 +517,7 @@ test("a workspace timeout opens the affected repository scope and retries it", a
   await expect(scope).toBeFocused();
   await scope.fill("packages/sdk");
   await page.getByRole("button", { name: "比较工作区" }).click();
+  await openOverviewFile(page, "SDK / src/shared.ts");
   await expect(page.locator(".merge-host")).toContainText("value1 = 2");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
@@ -543,4 +553,19 @@ test("manual relation target files can be paged past the first 200", async ({ pa
   await page.getByLabel("关联目标文件").selectOption({ label: "src/late.ts" });
   await expect(page.getByLabel("关联目标文件")).toHaveValue("target-201");
   await expect(page.getByRole("button", { name: /加载更多目标文件/ })).toHaveCount(0);
+});
+
+test("read one change set across repositories before inspecting a file", async ({ page }) => {
+  await bridge(page);
+  await capture(page, false);
+  await expect(page.locator(".impact-groups li")).toHaveCount(2);
+  await page.getByRole("button", { name: "连续阅读", exact: true }).click();
+  const excerpts = page.locator(".reading-excerpt");
+  await expect(excerpts).toHaveCount(2);
+  await expect(excerpts.first()).toContainText("value0 = 1");
+  await expect(excerpts.last()).toContainText("value1 = 1");
+  await excerpts.last().getByRole("button", { name: "文件对照" }).click();
+  await expect(page.locator(".merge-host")).toContainText("value1 = 1");
+  await page.getByRole("button", { name: "← 返回总览" }).click();
+  await expect(excerpts.first()).toContainText("value0 = 1");
 });

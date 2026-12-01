@@ -156,6 +156,7 @@ fn complete_adapters_pass_only_scoped_source_on_stdin_in_temporary_directory() {
         let request = ExplanationRequest {
             prepared_id: "p".into(),
             provider,
+            prompt_template: None,
             connection: None,
             model: String::new(),
             question: "余额相等呢？".into(),
@@ -244,6 +245,7 @@ fn installed_cli_explains_synthetic_change() {
         &ExplanationRequest {
             prepared_id: "live".into(),
             provider,
+            prompt_template: None,
             connection,
             model,
             question: "余额等于金额时什么不同？".into(),
@@ -299,6 +301,7 @@ sleep 5
             prepared_id: "p".into(),
             provider,
             model: String::new(),
+            prompt_template: None,
             connection: None,
             question: String::new(),
         },

@@ -1,3 +1,4 @@
+import { openOverviewFile } from "./overview-helpers";
 import { test, expect, type Page } from "@playwright/test";
 import { FileAnalysisCache } from "../src/lib/file-analysis-cache";
 import type {
@@ -126,6 +127,12 @@ async function bridge(
           invoke: async (command: string, args: Record<string, unknown>) => {
             calls.push(command);
             if (command === "preferences_load" || command === "preferences_save") return null;
+            if (command === "overview_run") {
+              Object.assign(window, { overviewRequest: args });
+              if (options.explanationDelay)
+                await new Promise((resolve) => setTimeout(resolve, options.explanationDelay));
+              return { summary: "两个模块联动修改", reviewPoints: ["检查边界条件"] };
+            }
             if (command === "quiz_prepare") {
               return {
                 id: `quiz:${args.rawStart ?? "file"}`,
@@ -308,9 +315,13 @@ async function bridge(
   await page.goto("/");
   await page.getByRole("button", { name: "单仓库比较", exact: true }).click();
 }
-async function open(page: Page, panels = true) {
+async function startComparison(page: Page) {
   await page.getByLabel("Git 仓库路径").fill("/repo");
   await page.getByRole("button", { name: "开始比较", exact: true }).click();
+}
+async function open(page: Page, panels = true) {
+  await startComparison(page);
+  await openOverviewFile(page);
   if (panels) {
     await page.getByRole("button", { name: "变更详情", exact: true }).click();
   }
@@ -395,7 +406,7 @@ test("revisiting a frozen file reuses its analysis until the comparison is refre
 
 test("cancelled capture never publishes its late manifest", async ({ page }) => {
   await bridge(page, { delayCapture: 500 });
-  await open(page, false);
+  await startComparison(page);
   await page.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("已取消");
   await page.waitForTimeout(650);
@@ -915,7 +926,7 @@ for (const budgetFailure of ["paths", "time"] as const) {
     page,
   }) => {
     await bridge(page, { budgetFailure });
-    await open(page, false);
+    await startComparison(page);
     await expect(page.getByRole("alert")).toContainText("路径范围");
     await expect(page.getByRole("alert")).toContainText(
       budgetFailure === "time" ? "捕获仓库快照超时" : "2,000 changed paths",
@@ -923,6 +934,7 @@ for (const budgetFailure of ["paths", "time"] as const) {
     await expect(page.getByLabel("捕获路径范围")).toBeFocused();
     await page.getByLabel("捕获路径范围").fill("src");
     await page.getByRole("button", { name: "开始比较", exact: true }).click();
+    await openOverviewFile(page);
     await expect(page.locator(".merge-host")).toContainText("balance");
   });
 }
@@ -997,6 +1009,7 @@ test("changing repositories clears old filters while same-repository refresh pre
   await page.getByRole("button", { name: "更改比较", exact: true }).click();
   await page.getByLabel("Git 仓库路径").fill("/another-repo");
   await page.getByRole("button", { name: "开始比较", exact: true }).click();
+  await openOverviewFile(page);
   await expect(page.getByLabel("筛选文件")).toHaveValue("");
   await expect(page.getByRole("button", { name: "src/other.ts", exact: true })).toBeVisible();
 });
@@ -1052,8 +1065,8 @@ test("missing model tools leave ordinary review available", async ({ page }) => 
   await open(page, false);
   await page.getByRole("button", { name: "AI 解释", exact: true }).click();
   await expect(page.getByRole("button", { name: "生成解释", exact: true })).toBeDisabled();
-  await expect(page.getByLabel("本机 AI 工具")).toHaveValue("openai");
-  await page.getByLabel("本机 AI 工具").selectOption("codex");
+  await expect(page.getByLabel("AI 服务")).toHaveValue("openai");
+  await page.getByLabel("AI 服务").selectOption("codex");
   await expect(page.getByText(/未找到可用的 Codex/)).toBeVisible();
   await page.getByRole("button", { name: "关闭解释" }).click();
   await expect(page.getByRole("textbox", { name: "修改后源码", exact: true })).toContainText(
@@ -1115,9 +1128,7 @@ test("shares local API settings with quizzes and forgets the key on address chan
   await page.getByLabel("API 基础地址").fill("http://localhost:9000/v1");
   await page.getByLabel("API 密钥（可选）").fill("synthetic-secret");
   await generate.click();
-  await expect(page.getByRole("region", { name: "生成的解释" })).toContainText(
-    "本机 OpenAI 兼容 API",
-  );
+  await expect(page.getByRole("region", { name: "生成的解释" })).toContainText("OpenAI 兼容 API");
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("synthetic-secret");
   await page.getByRole("button", { name: "关闭解释" }).click();
   await page.getByRole("button", { name: "变更测验", exact: true }).click();
@@ -1139,4 +1150,88 @@ test("a scope switch discards late quiz questions", async ({ page }) => {
   await expect(panel.getByRole("button", { name: "生成测验" })).toBeEnabled();
   await page.waitForTimeout(400);
   await expect(panel.getByRole("region", { name: "答题" })).toHaveCount(0);
+});
+
+test("overview groups the complete catalog before opening any file", async ({ page }) => {
+  await bridge(page, { count: 420 });
+  await startComparison(page);
+  const overview = page.getByRole("region", { name: "变更总览" });
+  await expect(
+    overview.getByRole("button", { name: "阅读 repo / packages/p4 的改动" }),
+  ).toContainText("20 个文件");
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __DIFFKIN_TEST_CALLS__: string[] }).__DIFFKIN_TEST_CALLS__,
+    ),
+  ).not.toContain("request_file");
+  await overview.getByLabel("搜索变更路径").fill("file-0419");
+  await openOverviewFile(page, "packages/p4/file-0419.ts");
+  await expect(page.locator(".file-heading h2")).toHaveText("packages/p4/file-0419.ts");
+  await page.getByRole("button", { name: "← 返回总览" }).click();
+  await expect(overview.getByLabel("搜索变更路径")).toHaveValue("file-0419");
+  await expect(overview.getByRole("button", { name: /对照 packages/ })).toBeFocused();
+});
+
+test("overview sends the filtered context and saved template only on generate", async ({
+  page,
+}) => {
+  await bridge(page);
+  await startComparison(page);
+  await page.getByLabel("搜索变更路径").fill("withdraw");
+  await page.getByRole("button", { name: "AI 综述", exact: true }).click();
+  const panel = page.getByRole("region", { name: "AI 变更综述" });
+  await panel.getByLabel("API 基础地址").fill("https://models.example/v1");
+  await panel.getByLabel("模型名称").fill("test-model");
+  await panel.getByText("自定义提示词", { exact: true }).click();
+  const editor = panel.getByLabel("提示词模板");
+  await editor.fill("概括 ");
+  await editor.press("End");
+  await panel.getByRole("button", { name: "{{diff}}", exact: true }).click();
+  await expect(editor).toHaveValue("概括 {{diff}}");
+  expect(await page.evaluate(() => "overviewRequest" in window)).toBe(false);
+  await panel.getByRole("button", { name: "生成综述" }).click();
+  await expect(panel).toContainText("两个模块联动修改");
+  const args = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          overviewRequest: {
+            promptTemplate: string;
+            context: { files: string; diff: string };
+            connection: { baseUrl: string };
+          };
+        }
+      ).overviewRequest,
+  );
+  expect(args.connection.baseUrl).toBe("https://models.example/v1");
+  expect(args.promptTemplate).toBe("概括 {{diff}}");
+  expect(args.context.files).toContain("src/withdraw.ts");
+  expect(args.context.files).not.toContain("other.ts");
+  expect(args.context.diff).toContain("balance >= amount");
+  await page.getByRole("button", { name: "影响范围", exact: true }).click();
+  await page.getByRole("button", { name: "AI 综述", exact: true }).click();
+  await panel.getByText("自定义提示词", { exact: true }).click();
+  await expect(editor).toHaveValue("概括 {{diff}}");
+  await page.setViewportSize({ width: 760, height: 540 });
+  await expect(panel.getByRole("button", { name: "生成综述" })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await panel.getByRole("button", { name: "恢复默认模板" }).click();
+  await expect(editor).toHaveValue(/{{scope}}/);
+});
+
+test("a new overview scope cancels its pending model answer", async ({ page }) => {
+  await bridge(page, { explanationDelay: 500 });
+  await startComparison(page);
+  await page.getByRole("button", { name: "AI 综述", exact: true }).click();
+  await page.getByLabel("模型名称").fill("fixture-model");
+  await page.getByRole("button", { name: "生成综述" }).click();
+  await page.getByLabel("搜索变更路径").fill("withdraw");
+  await expect(page.getByRole("button", { name: "生成综述" })).toBeEnabled();
+  await page.waitForTimeout(600);
+  await expect(page.getByRole("heading", { name: "审查摘要" })).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __DIFFKIN_TEST_CALLS__: string[] }).__DIFFKIN_TEST_CALLS__,
+    ),
+  ).toContain("cancel_job");
 });

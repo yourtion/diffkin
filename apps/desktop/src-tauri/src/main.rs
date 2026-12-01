@@ -160,6 +160,7 @@ fn main() {
             request_file,
             explanation_commands::explanation_prepare,
             explanation_commands::explanation_run,
+            explanation_commands::overview_run,
             explanation_commands::quiz_prepare,
             explanation_commands::quiz_generate,
             cancel_job,

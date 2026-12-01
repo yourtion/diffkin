@@ -225,7 +225,10 @@ pub fn generate_quiz(
         ModelTask {
             instructions: INSTRUCTIONS,
             schema: schema(prepared.question_count),
-            input: json!({"questionCount": prepared.question_count, "evidence": prepared.evidence}),
+            input: crate::prompt::render(
+                request.prompt_template.as_deref(),
+                json!({"questionCount": prepared.question_count, "evidence": prepared.evidence}),
+            )?,
             timeout: std::time::Duration::from_secs(120 + u64::from(prepared.question_count) * 20),
         },
         cancel,
@@ -341,6 +344,7 @@ mod tests {
             &QuizRequest {
                 prepared_id: "live-quiz".into(),
                 provider,
+                prompt_template: None,
                 connection,
                 model,
             },

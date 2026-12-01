@@ -1,3 +1,4 @@
+import { openOverviewFile } from "./overview-helpers";
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import type {
@@ -58,6 +59,7 @@ if (input) {
     }, capture);
     await page.goto("/");
     await page.getByRole("button").filter({ hasText: session.config.name }).click();
+    await openOverviewFile(page);
     await expect(page.getByRole("button", { name: "✓ 已审查此版本", exact: true })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "工作区仓库" })).toContainText(
       "未修改 · 上下文",

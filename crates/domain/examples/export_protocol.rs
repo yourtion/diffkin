@@ -60,6 +60,8 @@ fn main() -> std::io::Result<()> {
         ExplanationTool::decl(&config),
         LocalApiConnection::decl(&config),
         ExplanationRequest::decl(&config),
+        OverviewContext::decl(&config),
+        OverviewAnswer::decl(&config),
         ExplanationExcerpt::decl(&config),
         ExplanationContext::decl(&config),
         PreparedExplanation::decl(&config),

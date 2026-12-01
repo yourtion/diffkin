@@ -12,14 +12,10 @@ import type {
 } from "@diffkin/protocol";
 import { explanationClient } from "../lib/explanation-client";
 import { message } from "../lib/client";
-import {
-  providerNames as names,
-  aiSettings,
-  localEndpoint,
-  rememberSettings,
-  sessionKey,
-  setSessionKey,
-} from "../lib/local-ai";
+import { providerNames as names, aiSettings, rememberSettings } from "../lib/local-ai";
+import { PromptEditor } from "./PromptEditor";
+import { useApiConnection, ApiFields } from "./ApiFields";
+import { savedPrompt, savePrompt } from "../lib/prompts";
 import { QuizSheet } from "./QuizSheet";
 import "./explanation.css";
 
@@ -170,9 +166,8 @@ function ExplanationForm({
   const [prepared, setPrepared] = useState<PreparedExplanation | PreparedQuiz | null>(null);
   const [question, setQuestion] = useState("");
   const [model, setModel] = useState("");
-  const [baseUrl, setBaseUrl] = useState(() => aiSettings().baseUrl);
-  const [apiModel, setApiModel] = useState(() => aiSettings().model);
-  const [key, setKey] = useState(() => sessionKey(baseUrl));
+  const connection = useApiConnection();
+  const [template, setTemplate] = useState(() => savedPrompt(mode));
   const [result, setResult] = useState<
     ((ExplanationResult | QuizResult) & { jobId: string }) | null
   >(null);
@@ -212,7 +207,7 @@ function ExplanationForm({
   const api = provider === "openai";
   const acp = provider === "acp" || provider === "trae";
   const tool = prepared?.tools.find((t) => t.provider === provider);
-  const ready = api ? localEndpoint(baseUrl) && !!apiModel.trim() : !!tool?.executable;
+  const ready = api ? connection.ready : !!tool?.executable;
   async function run() {
     if (!prepared || !ready || activeJob.current) return;
     const id = crypto.randomUUID();
@@ -221,12 +216,13 @@ function ExplanationForm({
     setError("");
     if (mode === "explain") setResult(null);
     try {
-      rememberSettings(provider, baseUrl.trim(), apiModel.trim());
+      rememberSettings(provider, connection.baseUrl.trim(), connection.model.trim());
       const request = {
         preparedId: prepared.id,
         provider,
-        model: api ? apiModel.trim() : acp ? "" : model.trim(),
-        ...(api ? { connection: { baseUrl: baseUrl.trim(), apiKey: key || null } } : {}),
+        promptTemplate: template,
+        model: api ? connection.model.trim() : acp ? "" : model.trim(),
+        ...(api ? { connection: connection.request } : {}),
       };
       const answer =
         "evidence" in prepared
@@ -302,7 +298,7 @@ function ExplanationForm({
             )}
           </details>
           <label>
-            本机 AI 工具
+            AI 服务
             <select
               disabled={running}
               value={provider}
@@ -317,48 +313,7 @@ function ExplanationForm({
             </select>
           </label>
           {api ? (
-            <>
-              <label>
-                API 基础地址
-                <input
-                  disabled={running}
-                  value={baseUrl}
-                  maxLength={2048}
-                  onChange={(e) => {
-                    setBaseUrl(e.target.value);
-                    setKey("");
-                    setSessionKey("", "");
-                  }}
-                />
-              </label>
-              {!localEndpoint(baseUrl) && (
-                <p className="notice">请填写本机 HTTP 地址，例如 http://127.0.0.1:11434/v1。</p>
-              )}
-              <label>
-                模型名称
-                <input
-                  disabled={running}
-                  value={apiModel}
-                  maxLength={200}
-                  placeholder="服务中已加载的模型 ID"
-                  onChange={(e) => setApiModel(e.target.value)}
-                />
-              </label>
-              <label>
-                API 密钥（可选）
-                <input
-                  disabled={running}
-                  type="password"
-                  autoComplete="off"
-                  maxLength={4096}
-                  value={key}
-                  onChange={(e) => {
-                    setKey(e.target.value);
-                    setSessionKey(baseUrl.trim(), e.target.value);
-                  }}
-                />
-              </label>
-            </>
+            <ApiFields connection={connection} disabled={running} />
           ) : tool?.executable ? (
             <p className="executable-path" title={tool.executable}>
               {tool.executable}
@@ -396,15 +351,28 @@ function ExplanationForm({
               </label>
             </details>
           )}
+          <PromptEditor
+            mode={mode}
+            value={template}
+            onChange={(value) => {
+              setTemplate(value);
+              savePrompt(mode, value);
+            }}
+            disabled={running}
+          />
           <p className="muted">
             {api
-              ? "生成时仅向填写的本机地址发送所选内容。密钥仅保留在本次应用内存中。"
+              ? `生成时会向 ${connection.baseUrl} 发送模板选用的内容。密钥仅保存在本次应用内存中。`
               : acp
                 ? "使用工具的默认模型。请选择可信工具，它可能把所选内容发送到模型服务。"
                 : "生成时，所选内容可能由此 CLI 发送到模型服务。"}
           </p>
           <div className="explanation-actions">
-            <button className="primary" disabled={running || !ready} onClick={() => void run()}>
+            <button
+              className="primary"
+              disabled={running || !ready || !template.trim()}
+              onClick={() => void run()}
+            >
               {mode === "quiz"
                 ? running
                   ? "正在出题…"

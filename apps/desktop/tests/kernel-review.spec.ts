@@ -1,3 +1,4 @@
+import { openOverviewFile } from "./overview-helpers";
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import type { ComparisonManifest, FileAnalysis } from "@diffkin/protocol";
@@ -50,6 +51,7 @@ if (input) {
       await page.getByRole("button", { name: "单仓库比较", exact: true }).click();
       await page.getByLabel("Git 仓库路径").fill("/kernel-fixture");
       await page.getByRole("button", { name: "开始比较", exact: true }).click();
+      await openOverviewFile(page);
       await page.getByRole("button", { name: "变更详情", exact: true }).click();
       if (isFormat) {
         await expect(page.locator(".cm-foldPlaceholder").first()).toBeVisible();
