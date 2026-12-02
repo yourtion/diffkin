@@ -63,6 +63,35 @@ async function bridge(page: Page, delayed = false, targetPaging = false) {
               });
               throw new Error("old workspace capture failed");
             }
+            if (command === "overview_run") {
+              Object.assign(window, { overviewRequest: args });
+              return { summary: "当前仓库的改动", reviewPoints: [] };
+            }
+            if (command === "explanation_prepare") {
+              Object.assign(window, { explainRequest: args });
+              return {
+                id: "prepared-workspace",
+                tools: [{ provider: "openai", executable: null }],
+                context: {
+                  path: "src/shared.ts",
+                  title: "所选差异",
+                  before: {
+                    text: "value1 = 0",
+                    startLine: 1,
+                    endLine: 1,
+                    focusStart: 1,
+                    focusEnd: 1,
+                  },
+                  after: {
+                    text: "value1 = 1",
+                    startLine: 1,
+                    endLine: 1,
+                    focusStart: 1,
+                    focusEnd: 1,
+                  },
+                },
+              };
+            }
             if (command === "workspace_list")
               return session
                 ? [
@@ -246,7 +275,8 @@ async function bridge(page: Page, delayed = false, targetPaging = false) {
   await page.goto("/");
 }
 async function capture(page: Page, detail = true) {
-  await page.getByRole("button", { name: "新建工作区", exact: true }).click();
+  await page.getByRole("button", { name: "开始审查", exact: true }).click();
+  await page.getByRole("button", { name: "保存为工作区…" }).click();
   await page.getByLabel("工作区名称", { exact: true }).fill("API + SDK + Web");
   await page.getByLabel("仓库 1 名称", { exact: true }).fill("API");
   await page.getByLabel("仓库 1 路径", { exact: true }).fill("/fixtures/api");
@@ -441,7 +471,8 @@ test("refresh keeps the active workspace and the selected repository", async ({ 
 test("commit comparison direction follows the selected workspace repository", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
   await bridge(page);
-  await page.getByRole("button", { name: "新建工作区" }).click();
+  await page.getByRole("button", { name: "开始审查", exact: true }).click();
+  await page.getByRole("button", { name: "保存为工作区…" }).click();
   await page.getByLabel("仓库 1 路径", { exact: true }).fill("/projects/api");
   await page.getByLabel("仓库 1 模式").selectOption("commits");
   await page.getByLabel("仓库 1 基准（修改前）", { exact: true }).fill("main");
@@ -491,7 +522,8 @@ test("commit comparison direction follows the selected workspace repository", as
 test("a saved configuration opens from home before its first comparison", async ({ page }) => {
   await bridge(page);
   await expect(page.getByRole("heading", { name: "我的工作区" })).toBeVisible();
-  await page.getByRole("button", { name: "新建工作区" }).click();
+  await page.getByRole("button", { name: "开始审查", exact: true }).click();
+  await page.getByRole("button", { name: "保存为工作区…" }).click();
   await page.getByLabel("工作区名称").fill("Backend");
   await page.getByLabel("仓库 1 路径", { exact: true }).fill("/projects/api");
   await expect(page.getByLabel("仓库 1 名称")).toHaveValue("api");
@@ -568,4 +600,81 @@ test("read one change set across repositories before inspecting a file", async (
   await expect(page.locator(".merge-host")).toContainText("value1 = 1");
   await page.getByRole("button", { name: "← 返回总览" }).click();
   await expect(excerpts.first()).toContainText("value0 = 1");
+});
+
+test("directory scope drives reading, summary and direct explanation across repositories", async ({
+  page,
+}) => {
+  await bridge(page);
+  await capture(page, false);
+  const overview = page.getByRole("region", { name: "变更总览" });
+  const directory = overview.getByRole("button", { name: "阅读 SDK / src 的改动" });
+  await expect(directory).toBeVisible();
+  await directory.click();
+  await expect(overview.getByRole("heading", { name: "SDK / src" })).toBeVisible();
+  const excerpt = overview.locator(".reading-excerpt");
+  await expect(excerpt).toHaveCount(1);
+  await expect(excerpt).toContainText("value1 = 1");
+
+  await overview.getByRole("button", { name: "AI 综述", exact: true }).click();
+  const summary = overview.getByRole("region", { name: "AI 变更综述" });
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const settings = page.getByRole("region", { name: "本地设置" });
+  await settings.getByText("AI 服务与提示词").click();
+  await settings.getByLabel("模型名称").fill("fixture-model");
+  await settings.getByRole("button", { name: "保存 API 设置" }).click();
+  await expect(settings.getByText("API 设置已保存")).toBeVisible();
+  await settings.getByRole("button", { name: "收起设置" }).click();
+  await expect(summary.getByText("API 设置 · fixture-model", { exact: true })).toBeVisible();
+
+  await summary.getByRole("button", { name: "生成综述" }).click();
+  await expect(summary.getByRole("heading", { name: "审查摘要" })).toBeVisible();
+  const context = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          overviewRequest: { context: { files: string; diff: string } };
+        }
+      ).overviewRequest.context,
+  );
+  expect(context.files).toBe("SDK / src/shared.ts · 修改");
+  expect(context.diff).toContain("value1 = 1");
+  expect(context.diff).not.toContain("value0");
+  await overview.getByRole("button", { name: "关闭综述" }).click();
+
+  const explain = excerpt.getByRole("button", { name: "解释这段变化" });
+  await explain.click();
+  const explanation = overview.getByRole("complementary", { name: "AI 变更解释" });
+  await explanation.getByText("查看将发送的源码").click();
+  await expect(explanation).toContainText("value1 = 1");
+  await page.screenshot({ path: "test-results/review-directory-explanation.png" });
+  expect(
+    await page.evaluate(() => (window as unknown as { explainRequest: object }).explainRequest),
+  ).toMatchObject({ comparisonId: "repo-1-v1", fileId: "same-file-id", rawStart: 0 });
+  await explanation.getByRole("button", { name: "关闭解释" }).click();
+  await expect(explain).toBeFocused();
+  await excerpt.getByRole("button", { name: "文件对照" }).click();
+  await page.getByRole("button", { name: "← 返回总览" }).click();
+  await expect(excerpt.getByRole("button", { name: "文件对照" })).toBeFocused();
+
+  await page.reload();
+  await page.getByRole("list", { name: "已保存工作区" }).getByRole("button").click();
+  await expect(overview.getByRole("heading", { name: "SDK / src" })).toBeVisible();
+  await expect(excerpt).toContainText("value1 = 1");
+  await overview.getByRole("button", { name: /全部变更/ }).click();
+  await expect(overview.locator(".impact-groups li")).toHaveCount(2);
+});
+
+test("starting an audit allows adding another repository while retaining the initial draft", async ({
+  page,
+}) => {
+  await bridge(page);
+  await page.getByRole("button", { name: "开始审查", exact: true }).click();
+  await page.getByLabel("Git 仓库路径").fill("/projects/api");
+  await expect(page.getByLabel("比较模式")).toHaveValue("worktree");
+  await page.getByRole("button", { name: "添加仓库", exact: true }).click();
+  await expect(page.getByLabel("仓库 1 路径", { exact: true })).toHaveValue("/projects/api");
+  await expect(page.getByLabel("仓库 2 路径", { exact: true })).toBeEmpty();
+  await page.getByRole("button", { name: "返回比较设置" }).click();
+  await expect(page.getByLabel("Git 仓库路径")).toHaveValue("/projects/api");
 });

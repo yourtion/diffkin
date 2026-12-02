@@ -17,6 +17,7 @@ import { PromptEditor } from "./PromptEditor";
 import { useApiConnection, ApiFields } from "./ApiFields";
 import { savedPrompt, savePrompt } from "../lib/prompts";
 import { QuizSheet } from "./QuizSheet";
+import { changedBlocks } from "../lib/overview";
 import "./explanation.css";
 
 type Mode = "explain" | "quiz";
@@ -26,25 +27,26 @@ type Props = {
   fileId: string;
   analysis: AnalysisResult;
   event: ChangeEvent | null;
+  initialRawStart?: number;
   onClose: () => void;
 };
 
-export function ExplanationPanel({ mode, comparisonId, fileId, analysis, event, onClose }: Props) {
-  const chunks = useMemo(() => {
-    const result: { start: number; label: string }[] = [];
-    for (const [i, line] of analysis.raw.lines.entries()) {
-      if (line.kind !== "equal" && (i === 0 || analysis.raw.lines[i - 1].kind === "equal")) {
-        result.push({
-          start: i,
-          label: `差异块 ${result.length + 1} · ${line.oldLine !== null ? `改前 L${line.oldLine}` : `改后 L${line.newLine}`}`,
-        });
-      }
-    }
-    return result;
-  }, [analysis]);
-  const [target, setTarget] = useState(
-    mode === "quiz" ? "file" : event ? "event" : chunks.length ? `raw:${chunks[0].start}` : "file",
-  );
+export function ExplanationPanel({
+  mode,
+  comparisonId,
+  fileId,
+  analysis,
+  event,
+  initialRawStart,
+  onClose,
+}: Props) {
+  const chunks = useMemo(() => changedBlocks(analysis), [analysis]);
+  const [target, setTarget] = useState(() => {
+    if (mode === "quiz") return "file";
+    if (initialRawStart !== undefined) return `raw:${initialRawStart}`;
+    if (event) return "event";
+    return chunks.length ? `raw:${chunks[0].start}` : "file";
+  });
   const [preferred, setPreferred] = useState<ExplanationProvider | null>(
     () => aiSettings().provider,
   );
@@ -55,18 +57,22 @@ export function ExplanationPanel({ mode, comparisonId, fileId, analysis, event, 
         <h2>{title}</h2>
         <button onClick={onClose}>{mode === "quiz" ? "关闭测验" : "关闭解释"}</button>
       </div>
-      <label>
-        {mode === "quiz" ? "测验范围" : "解释范围"}
-        <select value={target} onChange={(e) => setTarget(e.target.value)}>
-          {mode === "explain" && event && <option value="event">所选变化 · {event.title}</option>}
-          {chunks.map((chunk) => (
-            <option key={chunk.start} value={`raw:${chunk.start}`}>
-              {chunk.label}
-            </option>
-          ))}
-          <option value="file">整个文件的变化</option>
-        </select>
-      </label>
+      {initialRawStart !== undefined ? (
+        <p>{chunks.find((chunk) => chunk.start === initialRawStart)?.label}</p>
+      ) : (
+        <label>
+          {mode === "quiz" ? "测验范围" : "解释范围"}
+          <select value={target} onChange={(e) => setTarget(e.target.value)}>
+            {mode === "explain" && event && <option value="event">所选变化 · {event.title}</option>}
+            {chunks.map((chunk) => (
+              <option key={chunk.start} value={`raw:${chunk.start}`}>
+                {chunk.label}
+              </option>
+            ))}
+            <option value="file">整个文件的变化</option>
+          </select>
+        </label>
+      )}
       <ExplanationForm
         key={target}
         mode={mode}
@@ -313,7 +319,7 @@ function ExplanationForm({
             </select>
           </label>
           {api ? (
-            <ApiFields connection={connection} disabled={running} />
+            <ApiFields connection={connection} disabled={running} collapsible />
           ) : tool?.executable ? (
             <p className="executable-path" title={tool.executable}>
               {tool.executable}

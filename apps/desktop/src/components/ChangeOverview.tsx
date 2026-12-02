@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type Ref } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import type { ComparisonManifest, FileStatus, RepositorySnapshot } from "@diffkin/protocol";
 import { message, type DiffkinClient } from "../lib/client";
 import type { FileAnalysisCache } from "../lib/file-analysis-cache";
@@ -6,8 +14,54 @@ import { CaptureNotices } from "./CaptureNotices";
 import "./overview.css";
 
 import { statusNames, entryKey, type Entry } from "../lib/overview";
-import { ReadingPage } from "./ReadingPage";
+import { ReadingPage, type ReadingSelection } from "./ReadingPage";
+import { ExplanationPanel } from "./ExplanationPanel";
 import { OverviewAI } from "./OverviewAI";
+
+type View = "areas" | "read" | "files";
+type Scope = { repository: string; directory: string };
+const all: Scope = { repository: "", directory: "" };
+type ReadingPosition = {
+  scope: Scope;
+  status: FileStatus | "";
+  query: string;
+  mode: View;
+  page: number;
+  scroll: number;
+};
+
+function readPosition(key: string | null): ReadingPosition {
+  const initial: ReadingPosition = {
+    scope: all,
+    status: "",
+    query: "",
+    mode: "areas",
+    page: 0,
+    scroll: 0,
+  };
+  try {
+    if (!key) return initial;
+    const value = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (
+      value &&
+      typeof value.scope?.repository === "string" &&
+      typeof value.scope.directory === "string" &&
+      (["areas", "read", "files"] as const).includes(value.mode) &&
+      Number.isSafeInteger(value.page) &&
+      value.page >= 0 &&
+      Number.isFinite(value.scroll) &&
+      value.scroll >= 0
+    )
+      return {
+        ...value,
+        status: Object.hasOwn(statusNames, value.status) ? value.status : "",
+        query: typeof value.query === "string" ? value.query : "",
+      };
+  } catch {
+    // A damaged or unavailable local preference does not prevent opening an audit.
+  }
+  return initial;
+}
 
 export function ChangeOverview({
   headingRef,
@@ -18,6 +72,8 @@ export function ChangeOverview({
   visible,
   onFile,
   onUnavailable,
+  workspaceId,
+  aiSettingsOpen,
 }: {
   headingRef: Ref<HTMLHeadingElement>;
   repositories: RepositorySnapshot[];
@@ -25,20 +81,76 @@ export function ChangeOverview({
   api: DiffkinClient;
   cache: FileAnalysisCache;
   visible: boolean;
+  workspaceId: string | null;
+  aiSettingsOpen: boolean;
   onFile: (entry: Entry) => void;
   onUnavailable: (repo: RepositorySnapshot) => void;
 }) {
   const [catalogs, setCatalogs] = useState<Record<string, ComparisonManifest>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [attempt, setAttempt] = useState(0);
-  const [repository, setRepository] = useState("");
-  const [directory, setDirectory] = useState("");
-  const [status, setStatus] = useState<FileStatus | "">("");
-  const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<"areas" | "read" | "files" | "ai">("areas");
+  const storageKey = workspaceId ? `diffkin.review-position.${workspaceId}` : null;
+  const [initial] = useState(() => readPosition(storageKey));
+  const [scope, setScope] = useState(initial.scope);
+  const repository = repositories.some((repo) => repo.repositoryId === scope.repository)
+    ? scope.repository
+    : "";
+  const directory = repository === scope.repository ? scope.directory : "";
+  const [status, setStatus] = useState(initial.status);
+  const [query, setQuery] = useState(initial.query);
+  const [mode, setMode] = useState(initial.mode);
   const reading = mode === "read";
-  const [page, setPage] = useState(0);
-  const [selectedArea, setSelectedArea] = useState("");
+  const [requestedPage, setPage] = useState(initial.page);
+  const [ai, setAi] = useState<"summary" | ReadingSelection | null>(null);
+  const aiTrigger = useRef<HTMLButtonElement>(null);
+  const scopeHeading = useRef<HTMLHeadingElement>(null);
+  const aiHeading = useRef<HTMLHeadingElement>(null);
+  const content = useRef<HTMLElement>(null);
+  const scroll = useRef(initial.scroll);
+  const restoreScroll = useRef(initial.scroll);
+  const applyScroll = useCallback(() => {
+    const reader = content.current;
+    if (!reader || !restoreScroll.current) return;
+    reader.scrollTop = restoreScroll.current;
+    scroll.current = reader.scrollTop;
+    restoreScroll.current = 0;
+  }, []);
+  const position = useRef(initial);
+  const scrollSave = useRef<number>(0);
+  const savePosition = useCallback(() => {
+    if (!storageKey) return;
+    try {
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify({ ...position.current, scroll: scroll.current }),
+      );
+    } catch {
+      // Reading continues if the app cannot write local preferences.
+    }
+  }, [storageKey]);
+  function closeAi() {
+    setAi(null);
+    aiTrigger.current?.focus({ preventScroll: true });
+  }
+  function showAi(selection: "summary" | ReadingSelection, trigger: HTMLButtonElement) {
+    aiTrigger.current = trigger;
+    setAi(selection);
+    requestAnimationFrame(() => aiHeading.current?.focus());
+  }
+  function choose(next: Scope) {
+    setScope(next);
+    setPage(0);
+    setMode(next.directory ? "read" : "areas");
+    if (ai !== "summary") setAi(null);
+    if (content.current) content.current.scrollTop = 0;
+    scroll.current = 0;
+    restoreScroll.current = 0;
+  }
+  function clearScope() {
+    choose(all);
+    setStatus("");
+    setQuery("");
+  }
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!visible) return;
@@ -65,7 +177,7 @@ export function ChangeOverview({
           setCatalogs((current) => ({ ...current, [repo.repositoryId]: catalog }));
         } catch (cause) {
           if (!active) return;
-          setErrors((current) => ({ ...current, [repo.repositoryId]: message(cause) }));
+          setErrors((current) => ({ ...current, [snapshot.id]: message(cause) }));
         }
       }
     }
@@ -77,7 +189,9 @@ export function ChangeOverview({
   const entries = useMemo(
     () =>
       repositories.flatMap((repo) => {
-        const snapshot = catalogs[repo.repositoryId] ?? repo.manifest;
+        const catalog = catalogs[repo.repositoryId];
+        const snapshot =
+          catalog?.id === repo.manifest?.id ? (catalog ?? repo.manifest) : repo.manifest;
         return snapshot
           ? snapshot.files.map((file) => ({
               repository: repo,
@@ -134,36 +248,91 @@ export function ChangeOverview({
   }, [matches]);
   const resultCount = mode === "areas" ? groups.length : matches.length;
   const size = reading ? 6 : 30;
+  const page = Math.min(requestedPage, Math.max(0, Math.ceil(resultCount / size) - 1));
   const shown = useMemo(() => matches.slice(page * size, (page + 1) * size), [matches, page, size]);
   const areaPage = useMemo(
     () => groups.slice(page * size, (page + 1) * size),
     [groups, page, size],
   );
-  const selectedGroup = areaPage.find(({ entry }) => entryKey(entry) === selectedArea);
-  const selectedEntries = useMemo(
-    () =>
-      selectedGroup
-        ? matches
-            .filter(
-              (item) =>
-                item.repository.repositoryId === selectedGroup.entry.repository.repositoryId &&
-                item.directory === selectedGroup.entry.directory,
-            )
-            .slice(0, 6)
-        : [],
-    [selectedGroup, matches],
-  );
   const multi = repositories.length > 1;
+  const selectedRepo = repositories.find((repo) => repo.repositoryId === repository);
+  const scopeTitle = [selectedRepo?.label ?? "全部变更", directory === "." ? "根目录" : directory]
+    .filter(Boolean)
+    .join(" / ");
+  const comparisonRefs = repositories.map((repo) => {
+    if (!repo.manifest) return `${repo.label}（不可用）`;
+    const refs = repo.revisions ?? [repo.manifest.baseLabel, repo.manifest.headLabel];
+    return `${repo.label} · ${refs.join(" → ")}`;
+  });
+  const scopeText = [
+    title,
+    ...(selectedRepo ? [comparisonRefs[repositories.indexOf(selectedRepo)]] : comparisonRefs),
+    directory || "全部目录",
+    status ? statusNames[status] : "全部类型",
+    query && "路径搜索 " + query,
+    entries.length < total && "当前仅包含部分清单",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const scopeKey = JSON.stringify([
+    repository,
+    directory,
+    status,
+    query,
+    entries.length,
+    repositories.map((repo) => repo.manifest?.id),
+  ]);
+  const selectedBlock =
+    ai && ai !== "summary" && matches.some((entry) => entryKey(entry) === entryKey(ai.entry))
+      ? ai
+      : null;
+  const showSidebar =
+    visible && !aiSettingsOpen && matches.length > 0 && (ai === "summary" || !!selectedBlock);
+  useLayoutEffect(() => {
+    if (visible && content.current && !restoreScroll.current)
+      content.current.scrollTop = scroll.current;
+  }, [visible]);
+  useLayoutEffect(() => {
+    if (visible && !reading && (entries.length >= total || Object.keys(errors).length))
+      applyScroll();
+  }, [visible, reading, entries.length, total, errors, applyScroll]);
+  useLayoutEffect(() => {
+    position.current = { scope, status, query, mode, page: requestedPage, scroll: scroll.current };
+    savePosition();
+  }, [scope, status, query, mode, requestedPage, savePosition]);
+  useEffect(() => {
+    if (!storageKey) return;
+    window.addEventListener("pagehide", savePosition);
+    return () => {
+      window.clearTimeout(scrollSave.current);
+      savePosition();
+      window.removeEventListener("pagehide", savePosition);
+    };
+  }, [storageKey, savePosition]);
   return (
     <section className="change-overview" aria-label="变更总览" hidden={!visible}>
       <div className="overview-body">
         <header className="overview-heading">
           <div>
-            <p>{title}</p>
+            <p title={comparisonRefs.join("\n")}>
+              {comparisonRefs.length === 1
+                ? comparisonRefs[0]
+                : `${title} · ${repositories.length} 个仓库`}
+            </p>
             <h2 ref={headingRef} tabIndex={-1}>
               变更总览
             </h2>
           </div>
+          {multi && (
+            <details className="overview-directions">
+              <summary>比较方向</summary>
+              <ul>
+                {comparisonRefs.map((ref, index) => (
+                  <li key={repositories[index].repositoryId}>{ref}</li>
+                ))}
+              </ul>
+            </details>
+          )}
           <div className="overview-total">
             <strong>{total.toLocaleString()}</strong>
             <span>个变更文件</span>
@@ -183,19 +352,21 @@ export function ChangeOverview({
                 <CaptureNotices warnings={repo.manifest.warnings} />
               </details>
             )}
-            {errors[repo.repositoryId] && !catalogs[repo.repositoryId] && (
-              <p role="alert">
-                {repo.label} 清单读取失败 · {errors[repo.repositoryId]}{" "}
-                <button
-                  onClick={() => {
-                    setErrors({});
-                    setAttempt((n) => n + 1);
-                  }}
-                >
-                  重试
-                </button>
-              </p>
-            )}
+            {repo.manifest &&
+              errors[repo.manifest.id] &&
+              catalogs[repo.repositoryId]?.id !== repo.manifest.id && (
+                <p role="alert">
+                  {repo.label} 清单读取失败 · {errors[repo.manifest.id]}{" "}
+                  <button
+                    onClick={() => {
+                      setErrors({});
+                      setAttempt((n) => n + 1);
+                    }}
+                  >
+                    重试
+                  </button>
+                </p>
+              )}
           </div>
         ))}
         {entries.length < total && (
@@ -203,29 +374,29 @@ export function ChangeOverview({
             清单覆盖 {entries.length} / {total} 个文件，以下分布按已读取的路径统计。
           </p>
         )}
-        <div className="overview-grid">
+        <div className={`overview-grid${showSidebar ? " with-ai" : ""}`}>
           <aside className="overview-scope" aria-label="变更范围">
-            {multi && (
-              <label>
-                仓库
-                <select
-                  value={repository}
-                  onChange={(e) => {
-                    setRepository(e.target.value);
-                    setDirectory("");
-                    setStatus("");
-                    setPage(0);
-                  }}
-                >
-                  <option value="">全部仓库（{repositories.length}）</option>
-                  {repositories.map((repo) => (
-                    <option key={repo.repositoryId} value={repo.repositoryId}>
-                      {repo.label} · {repo.error ? "不可用" : (repo.manifest?.totalFiles ?? 0)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            <nav className="scope-nav" aria-label="审查范围">
+              <button
+                aria-pressed={!repository && !directory && !status && !query}
+                onClick={clearScope}
+              >
+                <span>全部变更</span>
+                <b>{total}</b>
+              </button>
+              {multi &&
+                repositories.map((repo) => (
+                  <button
+                    key={repo.repositoryId}
+                    aria-pressed={repository === repo.repositoryId}
+                    title={comparisonRefs[repositories.indexOf(repo)]}
+                    onClick={() => choose({ repository: repo.repositoryId, directory: "" })}
+                  >
+                    <span>{repo.label}</span>
+                    <b>{repo.error ? "不可用" : (repo.manifest?.totalFiles ?? 0)}</b>
+                  </button>
+                ))}
+            </nav>
             <h3>变更分布</h3>
             <div className="status-strip" aria-hidden="true">
               {Array.from(counts, ([kind, count]) => (
@@ -239,6 +410,7 @@ export function ChangeOverview({
                   aria-pressed={status === kind}
                   onClick={() => {
                     setStatus(status === kind ? "" : kind);
+                    if (ai !== "summary") setAi(null);
                     setPage(0);
                   }}
                 >
@@ -248,59 +420,55 @@ export function ChangeOverview({
                 </button>
               ))}
             </div>
-            <h3>
-              受影响目录 <small>{areas.length}</small>
-            </h3>
-            <select
-              aria-label="受影响目录"
-              value={directory}
-              onChange={(e) => {
-                setDirectory(e.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="">全部目录</option>
-              {areas.map(([name, count]) => (
-                <option key={name} value={name}>
-                  {name} · {count}
-                </option>
-              ))}
-            </select>
-            <div className="area-bars" hidden={mode === "areas"}>
-              {areas.slice(0, 5).map(([name, count]) => (
-                <button
-                  key={name}
-                  aria-pressed={directory === name}
-                  title={name}
-                  onClick={() => {
-                    setDirectory(directory === name ? "" : name);
-                    setPage(0);
-                  }}
+            {(!multi || selectedRepo) && areas.length > 0 && (
+              <label>
+                受影响目录
+                <select
+                  value={directory}
+                  onChange={(e) =>
+                    choose({
+                      repository:
+                        e.target.value && !multi ? repositories[0].repositoryId : repository,
+                      directory: e.target.value,
+                    })
+                  }
                 >
-                  <span>{name === "." ? "根目录" : name}</span>
-                  <b>{count}</b>
-                  <i style={{ width: `${(100 * count) / areas[0][1]}%` }} />
-                </button>
-              ))}
-            </div>
+                  <option value="">全部目录</option>
+                  {areas.map(([name, count]) => (
+                    <option key={name} value={name}>
+                      {name === "." ? "根目录" : name} · {count}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </aside>
-          <section className="overview-content" aria-label="范围内的改动">
+          <section
+            ref={content}
+            className="overview-content"
+            aria-label="范围内的改动"
+            onScroll={(event) => {
+              if (!visible || restoreScroll.current) return;
+              scroll.current = event.currentTarget.scrollTop;
+              if (storageKey) {
+                window.clearTimeout(scrollSave.current);
+                scrollSave.current = window.setTimeout(savePosition, 150);
+              }
+            }}
+          >
             <div className="overview-tools">
               <div className="reading-switch">
-                {(["areas", "read", "files", "ai"] as const).map((value) => (
+                {(["areas", "read", "files"] as const).map((value) => (
                   <button
                     key={value}
                     aria-pressed={mode === value}
                     onClick={() => {
                       setMode(value);
                       setPage(0);
+                      setAi(null);
                     }}
                   >
-                    {
-                      { areas: "影响范围", read: "连续阅读", files: "文件索引", ai: "AI 综述" }[
-                        value
-                      ]
-                    }
+                    {{ areas: "影响范围", read: "连续阅读", files: "文件索引" }[value]}
                   </button>
                 ))}
               </div>
@@ -313,28 +481,36 @@ export function ChangeOverview({
                 onChange={(e) => {
                   setQuery(e.target.value);
                   setPage(0);
+                  if (ai !== "summary") setAi(null);
                 }}
               />
             </div>
             <div className="overview-caption">
+              <h3 ref={scopeHeading} tabIndex={-1}>
+                {scopeTitle}
+              </h3>
               <span>
-                {directory || "全部目录"} · {status ? statusNames[status] : "全部类型"}
+                {matches.length} 个文件{status && ` · ${statusNames[status]}`}
               </span>
-              {(query || directory || repository || status) && (
-                <button
-                  onClick={() => {
-                    setQuery("");
-                    setDirectory("");
-                    setRepository("");
-                    setStatus("");
-                    setPage(0);
-                    setMode("areas");
-                  }}
-                >
-                  查看全部范围
-                </button>
+              {selectedRepo?.manifest && (
+                <code>
+                  {(
+                    selectedRepo.revisions ?? [
+                      selectedRepo.manifest.baseLabel,
+                      selectedRepo.manifest.headLabel,
+                    ]
+                  ).join(" → ")}
+                </code>
               )}
-              <span>{matches.length} 个文件</span>
+              <button
+                disabled={!matches.length}
+                aria-expanded={ai === "summary"}
+                onClick={(event) =>
+                  ai === "summary" ? closeAi() : showAi("summary", event.currentTarget)
+                }
+              >
+                AI 综述
+              </button>
             </div>
             {shown.length === 0 ? (
               <p className="overview-empty">
@@ -344,106 +520,45 @@ export function ChangeOverview({
                     ? "可用仓库中没有文件变化"
                     : "当前比较没有文件变化"}
               </p>
-            ) : mode === "ai" ? (
-              visible && (
-                <OverviewAI
-                  key={JSON.stringify([repository, directory, status, query, entries.length])}
-                  api={api}
-                  cache={cache}
-                  entries={matches}
-                  scope={[
-                    title,
-                    repositories
-                      .filter((r) => !repository || r.repositoryId === repository)
-                      .map(
-                        (r) =>
-                          r.label +
-                          (r.manifest
-                            ? " (" +
-                              (r.revisions ?? [r.manifest.baseLabel, r.manifest.headLabel]).join(
-                                " → ",
-                              ) +
-                              ")"
-                            : " (不可用)"),
-                      )
-                      .join("，"),
-                    directory || "全部目录",
-                    status ? statusNames[status] : "全部类型",
-                    query && "路径搜索 " + query,
-                    entries.length < total && "当前仅包含部分清单",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                />
-              )
             ) : mode === "areas" ? (
-              <>
-                <ul className={"impact-groups" + (selectedGroup ? " with-reader" : "")}>
-                  {areaPage.map(({ entry, count, statuses }) => (
-                    <li key={entryKey(entry)}>
-                      <button
-                        aria-pressed={selectedArea === entryKey(entry)}
-                        onClick={() =>
-                          setSelectedArea(selectedArea === entryKey(entry) ? "" : entryKey(entry))
-                        }
-                        aria-label={`阅读 ${entry.repository.label} / ${entry.directory} 的改动`}
-                      >
-                        <span>
-                          {(multi || title !== entry.repository.label) && (
-                            <small>{entry.repository.label}</small>
-                          )}
-                          <strong>{entry.directory === "." ? "根目录" : entry.directory}</strong>
-                        </span>
-                        <span className="group-mix">
-                          {Array.from(statuses, ([kind, n]) => (
-                            <span className="index-status" key={kind}>
-                              <i className={kind} />
-                              {statusNames[kind]} {n}
-                            </span>
-                          ))}
-                        </span>
-                        <b>{count} 个文件 →</b>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {selectedGroup && (
-                  <section className="group-reader" aria-label="所选范围的差异">
-                    <header>
-                      <strong>
-                        {selectedGroup.entry.repository.label} / {selectedGroup.entry.directory}
-                      </strong>
+              <ul className="impact-groups">
+                {areaPage.map(({ entry, count, statuses }) => (
+                  <li key={entryKey(entry)}>
+                    <button
+                      onClick={() =>
+                        choose({
+                          repository: entry.repository.repositoryId,
+                          directory: entry.directory,
+                        })
+                      }
+                      aria-label={`阅读 ${entry.repository.label} / ${entry.directory} 的改动`}
+                    >
                       <span>
-                        {selectedEntries.length} / {selectedGroup.count} 个文件
+                        {(multi || title !== entry.repository.label) && (
+                          <small>{entry.repository.label}</small>
+                        )}
+                        <strong>{entry.directory === "." ? "根目录" : entry.directory}</strong>
                       </span>
-                      <button
-                        onClick={() => {
-                          setRepository(selectedGroup.entry.repository.repositoryId);
-                          setDirectory(selectedGroup.entry.directory);
-                          setMode("read");
-                          setPage(0);
-                        }}
-                      >
-                        展开连续阅读
-                      </button>
-                      <button onClick={() => setSelectedArea("")}>收起摘录</button>
-                    </header>
-                    <ReadingPage
-                      key={selectedArea}
-                      entries={selectedEntries}
-                      visible={visible}
-                      onFile={onFile}
-                      api={api}
-                      cache={cache}
-                    />
-                  </section>
-                )}
-              </>
+                      <span className="group-mix">
+                        {Array.from(statuses, ([kind, n]) => (
+                          <span className="index-status" key={kind}>
+                            <i className={kind} />
+                            {statusNames[kind]} {n}
+                          </span>
+                        ))}
+                      </span>
+                      <b>{count} 个文件 →</b>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             ) : reading ? (
               <ReadingPage
                 key={JSON.stringify(shown.map(entryKey))}
                 visible={visible}
                 onFile={onFile}
+                onExplain={showAi}
+                onReady={applyScroll}
                 entries={shown}
                 cache={cache}
                 api={api}
@@ -472,9 +587,15 @@ export function ChangeOverview({
                 ))}
               </ul>
             )}
-            {mode !== "ai" && resultCount > size && (
+            {resultCount > size && (
               <nav aria-label="变更分页" className="overview-pagination">
-                <button disabled={page === 0} onClick={() => setPage((n) => n - 1)}>
+                <button
+                  disabled={page === 0}
+                  onClick={() => {
+                    setPage(page - 1);
+                    if (ai !== "summary") setAi(null);
+                  }}
+                >
                   上一页
                 </button>
                 <span>
@@ -482,13 +603,47 @@ export function ChangeOverview({
                 </span>
                 <button
                   disabled={(page + 1) * size >= resultCount}
-                  onClick={() => setPage((n) => n + 1)}
+                  onClick={() => {
+                    setPage(page + 1);
+                    if (ai !== "summary") setAi(null);
+                  }}
                 >
                   下一页
                 </button>
               </nav>
             )}
           </section>
+          {showSidebar && (
+            <aside className="review-ai-sidebar" aria-label="审查助手">
+              <div className="review-ai-heading">
+                <h2 tabIndex={-1} ref={aiHeading}>
+                  审查助手
+                </h2>
+                {ai === "summary" && <button onClick={closeAi}>关闭综述</button>}
+              </div>
+              {ai === "summary" && (
+                <OverviewAI
+                  key={scopeKey}
+                  api={api}
+                  cache={cache}
+                  entries={matches}
+                  scope={scopeText}
+                />
+              )}
+              {selectedBlock && (
+                <ExplanationPanel
+                  key={JSON.stringify([entryKey(selectedBlock.entry), selectedBlock.rawStart])}
+                  mode="explain"
+                  comparisonId={selectedBlock.entry.snapshot.id}
+                  fileId={selectedBlock.entry.file.id}
+                  analysis={selectedBlock.analysis}
+                  event={null}
+                  initialRawStart={selectedBlock.rawStart}
+                  onClose={closeAi}
+                />
+              )}
+            </aside>
+          )}
         </div>
       </div>
     </section>

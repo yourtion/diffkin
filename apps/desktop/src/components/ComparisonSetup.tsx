@@ -19,6 +19,7 @@ type Props = {
   onSubmit: () => void;
   onCancel: () => void;
   onBack: () => void;
+  onWorkspace: (addRepository: boolean) => void;
 };
 
 export function ComparisonSetup({
@@ -36,6 +37,7 @@ export function ComparisonSetup({
   onSubmit,
   onCancel,
   onBack,
+  onWorkspace,
 }: Props) {
   const options = useRef<HTMLDetailsElement>(null);
   const scope = useRef<HTMLInputElement>(null);
@@ -59,7 +61,7 @@ export function ComparisonSetup({
           if (!busy) onSubmit();
         }}
       >
-        <h2 id="setup-title">{editing ? "更改比较" : "打开仓库比较"}</h2>
+        <h2 id="setup-title">{editing ? "更改比较" : "开始审查"}</h2>
         <fieldset disabled={busy}>
           <label className="setup-label" htmlFor="repository-path">
             本地仓库
@@ -182,11 +184,15 @@ export function ComparisonSetup({
             </>
           ) : (
             <>
-              {editing && (
-                <button type="button" onClick={onBack}>
-                  返回当前比较
-                </button>
-              )}
+              <button type="button" onClick={onBack}>
+                {editing ? "返回当前比较" : "返回工作区"}
+              </button>
+              <button type="button" disabled={!available} onClick={() => onWorkspace(true)}>
+                添加仓库
+              </button>
+              <button type="button" disabled={!available} onClick={() => onWorkspace(false)}>
+                保存为工作区…
+              </button>
               <button
                 type="submit"
                 className="primary"

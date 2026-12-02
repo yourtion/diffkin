@@ -26,11 +26,14 @@ export function useApiConnection() {
 export function ApiFields({
   connection,
   disabled,
+  collapsible = false,
 }: {
   connection: ReturnType<typeof useApiConnection>;
   disabled: boolean;
+  collapsible?: boolean;
 }) {
-  return (
+  const [initiallyOpen] = useState(() => !connection.ready);
+  const fields = (
     <fieldset className="api-fields" disabled={disabled}>
       <label>
         API 基础地址
@@ -63,5 +66,13 @@ export function ApiFields({
         />
       </label>
     </fieldset>
+  );
+  return collapsible ? (
+    <details className="request-api-settings" open={initiallyOpen}>
+      <summary>API 设置{connection.model && ` · ${connection.model}`}</summary>
+      {fields}
+    </details>
+  ) : (
+    fields
   );
 }

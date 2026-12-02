@@ -53,7 +53,16 @@ export function aiSettings(): {
   }
 }
 
-export function rememberSettings(provider: ExplanationProvider, baseUrl: string, model: string) {
+export function rememberApiConnection(baseUrl: string, model: string) {
+  return rememberSettings(aiSettings().provider, baseUrl, model, true);
+}
+
+export function rememberSettings(
+  provider: ExplanationProvider | null,
+  baseUrl: string,
+  model: string,
+  useApi = provider === "openai",
+) {
   const settings = aiSettings();
   try {
     localStorage.setItem(
@@ -61,11 +70,12 @@ export function rememberSettings(provider: ExplanationProvider, baseUrl: string,
       JSON.stringify({
         ...settings,
         provider,
-        ...(provider === "openai" && apiEndpoint(baseUrl) ? { baseUrl, model } : {}),
+        ...(useApi && apiEndpoint(baseUrl) ? { baseUrl, model } : {}),
       }),
     );
+    return true;
   } catch {
-    /* The current request also works when storage is unavailable. */
+    return false;
   }
 }
 

@@ -12,6 +12,7 @@ import type {
 } from "@diffkin/protocol";
 import { client, desktopAvailable, Generation, message, type DiffkinClient } from "./lib/client";
 import { FileAnalysisCache } from "./lib/file-analysis-cache";
+import { defaultPreferences } from "./lib/preferences";
 import { usePreferences } from "./lib/use-preferences";
 import { PreferencesPanel } from "./components/PreferencesPanel";
 import { ChangeOverview } from "./components/ChangeOverview";
@@ -85,6 +86,7 @@ export function App({
   }, []);
   const [showDetails, setShowDetails] = useState(false);
   const [aiPanel, setAiPanel] = useState<"explain" | "quiz" | null>(null);
+  const [newReview, setNewReview] = useState(false);
   const [showCompareSettings, setShowCompareSettings] = useState(false);
   const [navigationWidth, setNavigationWidth] = useState(260);
   const resizeNavigation = (value: number) =>
@@ -95,6 +97,7 @@ export function App({
   const [workspacePage, setWorkspacePage] = useState<"home" | "create" | "settings" | "review">(
     "home",
   );
+  const [addRepository, setAddRepository] = useState(false);
   const showWorkspace = workspacePage === "create" || workspacePage === "settings";
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [validationOpen, setValidationOpen] = useState(false);
@@ -186,6 +189,7 @@ export function App({
   }
   function editComparison(pickDirectory = false) {
     if (workspaceBusy || capturing) return;
+    setNewReview(false);
     if (appliedSpec && !showCompareSettings) setDraft(appliedSpec);
     setShowCompareSettings(true);
     setWorkspacePage("review");
@@ -702,11 +706,12 @@ export function App({
               label:
                 manifest.repository.split(/[\\/]/).filter(Boolean).at(-1) || manifest.repository,
               manifest,
+              revisions: appliedSpec ? [...comparisonSources(appliedSpec)] : undefined,
               error: null,
             },
           ]
         : [],
-    [manifest],
+    [manifest, appliedSpec],
   );
   const overviewRepos = activeWorkspace?.repositories ?? singleRepository;
   const setupVisible =
@@ -755,20 +760,9 @@ export function App({
           >
             工作区
           </button>
-          <button
-            aria-pressed={
-              !validationOpen && workspacePage === "review" && (!workspaceSession || setupVisible)
-            }
-            disabled={workspaceBusy || capturing}
-            onClick={() => {
-              if (!workspaceSession && manifest && !showCompareSettings) {
-                setWorkspacePage("review");
-                setValidationOpen(false);
-              } else editComparison();
-            }}
-          >
-            单仓库比较
-          </button>
+          {manifest && workspacePage === "home" && !validationOpen && (
+            <button onClick={() => setWorkspacePage("review")}>继续当前审查</button>
+          )}
           <button
             aria-pressed={validationOpen}
             disabled={!available || workspaceBusy || capturing}
@@ -804,11 +798,16 @@ export function App({
       {workspacePage === "home" && !validationOpen && (
         <WorkspaceHome
           available={available}
-          onCreate={() => setWorkspacePage("create")}
           recentRepositories={recent}
           onCompare={(repository) => {
-            editComparison(!repository);
-            if (repository) setDraft({ ...settings.preferences.spec, repository });
+            editComparison();
+            setNewReview(true);
+            if (manifest || repository) {
+              setDraft({
+                ...(manifest ? defaultPreferences().spec : settings.preferences.spec),
+                repository: repository ?? settings.preferences.spec.repository,
+              });
+            }
           }}
           onBegin={beginComparisonOperation}
           onOpen={enterWorkspace}
@@ -945,7 +944,7 @@ export function App({
           recent={recent}
           available={available}
           busy={capturing}
-          editing={!!manifest}
+          editing={!!manifest && !newReview}
           error={error}
           recoverScope={recoverScope}
           pathInput={pathInput}
@@ -954,13 +953,25 @@ export function App({
           onRepository={changeRepository}
           onSubmit={() => void open(spec)}
           onCancel={cancel}
-          onBack={backToReview}
+          onBack={() => {
+            if (!newReview && manifest && !workspaceSession) backToReview();
+            else {
+              setDraft(null);
+              setShowCompareSettings(false);
+              setWorkspacePage("home");
+            }
+          }}
+          onWorkspace={(add) => {
+            setAddRepository(add);
+            setWorkspacePage("create");
+          }}
         />
       )}
       {showWorkspace && !validationOpen && (
         <WorkspacePanel
           available={available}
           currentSpec={spec}
+          addRepository={workspacePage === "create" && addRepository}
           session={workspacePage === "create" ? null : workspaceSession}
           repositoryId={repositoryId}
           selectedFile={selectedFile}
@@ -968,8 +979,9 @@ export function App({
           onBegin={beginComparisonOperation}
           onUpdate={updateWorkspace}
           onClose={() =>
-            setWorkspacePage(workspacePage === "create" || !activeWorkspace ? "home" : "review")
+            setWorkspacePage(workspacePage === "create" || activeWorkspace ? "review" : "home")
           }
+          onSaved={() => setWorkspacePage("home")}
           onBusyChange={setWorkspaceBusy}
         />
       )}
@@ -1005,10 +1017,12 @@ export function App({
       )}
       {(manifest || activeWorkspace) && (
         <ChangeOverview
-          key={activeWorkspace?.id ?? manifest?.id}
+          key={activeWorkspace?.workspaceId ?? manifest?.id}
           api={api}
           cache={fileCache}
           headingRef={overviewHeading}
+          workspaceId={workspaceSession?.config.id ?? null}
+          aiSettingsOpen={showPreferences}
           repositories={overviewRepos}
           visible={overviewVisible}
           title={workspaceSession?.config.name ?? overviewRepos[0]?.label ?? ""}
@@ -1287,17 +1301,22 @@ export function App({
             </div>
           )}
         </section>
-        {aiPanel && !validationOpen && data?.analysis && manifest && selectedFile && (
-          <ExplanationPanel
-            key={`${aiPanel}:${manifest.id}:${selectedFile.id}:${aiPanel === "explain" ? (event?.id ?? "") : ""}`}
-            mode={aiPanel}
-            comparisonId={manifest.id}
-            fileId={selectedFile.id}
-            analysis={data.analysis}
-            event={event}
-            onClose={() => setAiPanel(null)}
-          />
-        )}
+        {aiPanel &&
+          !showPreferences &&
+          !validationOpen &&
+          data?.analysis &&
+          manifest &&
+          selectedFile && (
+            <ExplanationPanel
+              key={`${aiPanel}:${manifest.id}:${selectedFile.id}:${aiPanel === "explain" ? (event?.id ?? "") : ""}`}
+              mode={aiPanel}
+              comparisonId={manifest.id}
+              fileId={selectedFile.id}
+              analysis={data.analysis}
+              event={event}
+              onClose={() => setAiPanel(null)}
+            />
+          )}
         {data?.analysis && (
           <div id="review-details" className="review-details" hidden={!showDetails}>
             <button className="close-details" onClick={() => setShowDetails(false)}>
