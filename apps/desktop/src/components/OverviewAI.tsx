@@ -55,10 +55,12 @@ export function OverviewAI({
         ...new Set([...repoSamples.values(), ...areaSamples.values(), ...entries.slice(0, 4)]),
       ].slice(0, 4);
       const diff: string[] = [];
+      let sourceCount = 0;
       for (const entry of samples) {
         const label = shorten(`${entry.repository.label} / ${entry.file.path}`, 240);
         try {
           const item = await readExcerpt(entry, api, cache, controller.signal);
+          if (item.lines.length) sourceCount++;
           diff.push(
             shorten(
               [label, item.stats, ...item.events, ...item.lines, item.note]
@@ -75,7 +77,7 @@ export function OverviewAI({
       if (!controller.signal.aborted)
         setContext({
           scope: shorten(scope, 2000),
-          summary: `共 ${entries.length} 个变更文件，涉及 ${repositoryCounts.size} 个仓库（${shorten([...repositoryCounts].map(([id, n]) => repoSamples.get(id)!.repository.label + " " + n).join("，"), 700)}）。 ${Array.from(counts, ([k, n]) => k + " " + n).join("，")}。列出前 ${files.length} 条路径，抽取 ${samples.length} 个文件的差异。`,
+          summary: `共 ${entries.length} 个变更文件，涉及 ${repositoryCounts.size} 个仓库（${shorten([...repositoryCounts].map(([id, n]) => repoSamples.get(id)!.repository.label + " " + n).join("，"), 700)}）。 ${Array.from(counts, ([k, n]) => k + " " + n).join("，")}。列出前 ${files.length} 条路径，抽取 ${samples.length} 个文件，其中 ${sourceCount} 个包含代码差异摘录。`,
           files: files.join("\n"),
           diff: diff.join("\n\n"),
         });
@@ -120,6 +122,7 @@ export function OverviewAI({
       <h3>AI 变更综述</h3>
       {context ? (
         <>
+          <p>{context.scope}</p>
           <p>{context.summary}</p>
           <details>
             <summary>查看模型上下文</summary>
@@ -129,7 +132,7 @@ export function OverviewAI({
       ) : (
         <p>正在整理当前范围的冻结差异…</p>
       )}
-      <ApiFields connection={connection} disabled={running} />
+      <ApiFields connection={connection} disabled={running} collapsible />
       <PromptEditor
         mode="overview"
         value={template}

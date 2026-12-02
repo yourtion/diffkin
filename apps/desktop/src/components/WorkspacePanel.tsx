@@ -24,6 +24,7 @@ function repository(spec: ComparisonSpec): WorkspaceRepository {
 export function WorkspacePanel({
   available,
   currentSpec,
+  addRepository,
   session,
   repositoryId,
   selectedFile,
@@ -31,10 +32,12 @@ export function WorkspacePanel({
   onBegin,
   onUpdate,
   onClose,
+  onSaved,
   onBusyChange,
 }: {
   available: boolean;
   currentSpec: ComparisonSpec;
+  addRepository: boolean;
   session: WorkspaceSession | null;
   repositoryId: string | null;
   selectedFile: FileSummary | null;
@@ -42,6 +45,7 @@ export function WorkspacePanel({
   onBegin: () => number;
   onUpdate: (session: WorkspaceSession) => void;
   onClose: () => void;
+  onSaved: () => void;
   onBusyChange: (busy: boolean) => void;
 }) {
   const [config, setConfig] = useState<WorkspaceConfig>(
@@ -49,7 +53,10 @@ export function WorkspacePanel({
       session?.config ?? {
         id: identifier(),
         name: "我的工作区",
-        repositories: [repository(currentSpec)],
+        repositories: [
+          repository(currentSpec),
+          ...(addRepository ? [repository({ ...currentSpec, repository: "" })] : []),
+        ],
       },
   );
   const [busy, setBusy] = useState(false);
@@ -199,7 +206,7 @@ export function WorkspacePanel({
           {session?.activeSnapshotId ? "工作区设置" : session ? session.config.name : "新建工作区"}
         </h2>
         <button onClick={onClose} disabled={busy}>
-          {session?.activeSnapshotId ? "收起设置" : "返回工作区"}
+          {session?.activeSnapshotId ? "收起设置" : session ? "返回工作区" : "返回比较设置"}
         </button>
       </div>
       {error && (
@@ -354,7 +361,7 @@ export function WorkspacePanel({
             void action(async () => {
               const result = await workspaceClient.save(config);
               onUpdate(result);
-              if (!session) onClose();
+              if (!session) onSaved();
               setNotice("配置已保存；捕获工作区后读取这些仓库的改动。");
             })
           }

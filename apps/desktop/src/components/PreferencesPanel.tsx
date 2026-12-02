@@ -1,4 +1,5 @@
 import type { AppPreferences } from "@diffkin/protocol";
+import { AiPreferences } from "./AiPreferences";
 
 export function PreferencesPanel({
   preferences,
@@ -74,6 +75,7 @@ export function PreferencesPanel({
       >
         清空最近仓库
       </button>
+      <AiPreferences />
       <output className={failure ? "picker-error" : "preferences-status"}>{status}</output>
       {failure && available && (
         <button type="button" onClick={onSave}>

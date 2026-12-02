@@ -313,7 +313,7 @@ async function bridge(
     { manifest, result: payload, options },
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "单仓库比较", exact: true }).click();
+  await page.getByRole("button", { name: "开始审查", exact: true }).click();
 }
 async function startComparison(page: Page) {
   await page.getByLabel("Git 仓库路径").fill("/repo");
@@ -349,7 +349,7 @@ test("repository review supports raw diff, evidence, search, layout and bound re
   );
   await page.screenshot({ path: "test-results/review.png", fullPage: true });
   await page.reload();
-  await page.getByRole("button", { name: "单仓库比较", exact: true }).click();
+  await page.getByRole("button", { name: "开始审查", exact: true }).click();
   await open(page);
   await expect(page.getByRole("button", { name: "✓ 已审查此版本" })).toBeVisible();
 });
@@ -429,7 +429,7 @@ test("file filtering and keyboard navigation remain usable", async ({ page }) =>
 
 test("browser preview never claims to read a native repository", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "单仓库比较", exact: true }).click();
+  await page.getByRole("button", { name: "开始审查", exact: true }).click();
   await expect(
     page.getByText("浏览器仅预览界面。请运行桌面应用以读取本地 Git 仓库。"),
   ).toBeVisible();
@@ -1132,6 +1132,7 @@ test("shares local API settings with quizzes and forgets the key on address chan
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("synthetic-secret");
   await page.getByRole("button", { name: "关闭解释" }).click();
   await page.getByRole("button", { name: "变更测验", exact: true }).click();
+  await page.getByText("API 设置 · fixture-model", { exact: true }).click();
   await expect(page.getByLabel("模型名称")).toHaveValue("fixture-model");
   await expect(page.getByLabel("API 密钥（可选）")).toHaveValue("synthetic-secret");
   await page.getByLabel("API 基础地址").fill("http://127.0.0.1:1234/v1");

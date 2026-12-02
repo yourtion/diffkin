@@ -32,7 +32,7 @@ for (const input of inputs) {
       });
     }, capture);
     await page.goto("/");
-    await page.getByRole("button", { name: "单仓库比较", exact: true }).click();
+    await page.getByRole("button", { name: "开始审查", exact: true }).click();
     await page.getByLabel("Git 仓库路径").fill(capture.manifest.repository);
     await page.getByRole("button", { name: "开始比较", exact: true }).click();
     await expect(page.locator(".overview-total strong")).toHaveText(
@@ -41,7 +41,7 @@ for (const input of inputs) {
     await page.screenshot({ path: `test-results/overview-${input.split("/").at(-1)}.png` });
     const firstArea = page.locator(".impact-groups button").first();
     await firstArea.click();
-    const reader = page.getByRole("region", { name: "所选范围的差异" });
+    const reader = page.getByRole("region", { name: "范围内的改动" });
     await expect(reader.locator(".reading-excerpt").first()).not.toContainText("正在读取改动");
     await page.screenshot({ path: `test-results/split-${input.split("/").at(-1)}.png` });
     await openOverviewFile(page);

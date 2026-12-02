@@ -5,14 +5,12 @@ import { lastViewedWorkspace, workspaceClient } from "../lib/workspace-client";
 
 export function WorkspaceHome({
   available,
-  onCreate,
   onCompare,
   recentRepositories,
   onBegin,
   onOpen,
 }: {
   available: boolean;
-  onCreate: () => void;
   onCompare: (repository?: string) => void;
   recentRepositories: string[];
   onBegin: () => number;
@@ -64,15 +62,8 @@ export function WorkspaceHome({
         <div className="workspace-home-heading">
           <h2 id="workspace-home-title">我的工作区</h2>
           <div className="home-actions">
-            <button disabled={!available || !!opening} onClick={() => onCompare()}>
-              比较仓库…
-            </button>
-            <button
-              className={items?.length ? undefined : "primary"}
-              disabled={!available || !!opening}
-              onClick={onCreate}
-            >
-              新建工作区
+            <button className="primary" disabled={!!opening} onClick={() => onCompare()}>
+              开始审查
             </button>
           </div>
         </div>
@@ -94,7 +85,7 @@ export function WorkspaceHome({
             ))}
           </ul>
         ) : items ? (
-          <p>新建工作区，添加要一起审查的 Git 仓库。</p>
+          <p>开始审查后，可将要一起比较的仓库保存为工作区。</p>
         ) : available && !error ? (
           <output>正在读取已保存的工作区…</output>
         ) : null}

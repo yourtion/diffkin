@@ -32,7 +32,7 @@ export function shorten(text: string, limit: number) {
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end) + "…";
 }
 
-export async function readExcerpt(
+export async function readAnalysis(
   entry: Entry,
   api: DiffkinClient,
   cache: FileAnalysisCache,
@@ -40,7 +40,7 @@ export async function readExcerpt(
 ) {
   signal.throwIfAborted();
   const hit = cache.get(entry.snapshot.id, entry.file.id);
-  if (hit) return excerpt(hit);
+  if (hit) return hit;
   const job = crypto.randomUUID();
   const cancel = () => {
     void api.cancel(job).catch(() => {});
@@ -55,10 +55,37 @@ export async function readExcerpt(
     )
       throw new Error("文件分析结果与当前快照不符");
     cache.remember(entry.snapshot.id, result);
-    return excerpt(result);
+    return result;
   } finally {
     signal.removeEventListener("abort", cancel);
   }
+}
+
+export async function readExcerpt(
+  entry: Entry,
+  api: DiffkinClient,
+  cache: FileAnalysisCache,
+  signal: AbortSignal,
+) {
+  return excerpt(await readAnalysis(entry, api, cache, signal));
+}
+
+export function changedBlocks(analysis: NonNullable<FileAnalysis["analysis"]>) {
+  const blocks: { start: number; end: number; label: string }[] = [];
+  for (const [index, line] of analysis.raw.lines.entries()) {
+    if (line.kind === "equal") continue;
+    const previous = blocks.at(-1);
+    if (previous?.end === index) {
+      previous.end++;
+    } else {
+      blocks.push({
+        start: index,
+        end: index + 1,
+        label: `差异块 ${blocks.length + 1} · ${line.oldLine !== null ? `改前 L${line.oldLine}` : `改后 L${line.newLine}`}`,
+      });
+    }
+  }
+  return blocks;
 }
 
 function excerpt(result: FileAnalysis): Excerpt {
