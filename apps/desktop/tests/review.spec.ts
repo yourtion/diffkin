@@ -90,6 +90,7 @@ const result: FileAnalysis = {
 async function bridge(
   page: Page,
   options: {
+    multipleQuizFiles?: boolean;
     briefDelay?: number;
     reviewDelay?: number;
     staleIndex?: boolean;
@@ -136,10 +137,13 @@ async function bridge(
                 await new Promise((resolve) => setTimeout(resolve, options.explanationDelay));
               return { summary: "两个模块联动修改", reviewPoints: ["检查边界条件"] };
             }
-            if (command === "quiz_prepare") {
+            if (command === "quiz_prepare" || command === "review_quiz_prepare") {
+              const review = command === "review_quiz_prepare";
+              if (review) Object.assign(window, { reviewSources: args.sources });
               return {
                 id: `quiz:${args.rawStart ?? "file"}`,
-                questionCount: 3,
+                review,
+                questionCount: review ? 6 : 3,
                 added: 1,
                 removed: 1,
                 evidence: [
@@ -148,6 +152,7 @@ async function bridge(
                     path: "src/withdraw.ts",
                     diff: "- L2 | return balance > amount;\n+ L2 | return balance >= amount;",
                   },
+                  ...(review ? [{ id: 2, path: "src/other.ts", diff: "+ L2 | threshold" }] : []),
                 ],
                 tools: [
                   { provider: "codex", executable: options.missingCli ? null : "/opt/bin/codex" },
@@ -312,22 +317,23 @@ async function bridge(
                   {
                     fileId: manifest.files[offset].id,
                     basis: args.id + "-basis-" + offset,
-                    state: first ? "complete" : "metadata",
+                    state: first || options.multipleQuizFiles ? "complete" : "metadata",
                     flagsTruncated: false,
-                    hunks: first
-                      ? [
-                          {
-                            id: "h1",
-                            group: "behavior",
-                            start: 1,
-                            end: 3,
-                            added: 1,
-                            removed: 1,
-                            beforeLine: 2,
-                            afterLine: 2,
-                          },
-                        ]
-                      : [],
+                    hunks:
+                      first || options.multipleQuizFiles
+                        ? [
+                            {
+                              id: "h1",
+                              group: first ? "behavior" : "test",
+                              start: 1,
+                              end: 3,
+                              added: 1,
+                              removed: 1,
+                              beforeLine: 2,
+                              afterLine: 2,
+                            },
+                          ]
+                        : [],
                     flags: first ? [{ rule: "R15", rawIndex: 2, afterLine: 2 }] : [],
                   },
                 ],
@@ -1648,4 +1654,95 @@ test("brief cancellation ignores late results and stops the queue", async ({ pag
   await expect(panel).toContainText("已完成 0/2 批");
   await panel.getByLabel("模型名称").fill("updated");
   await expect(panel.locator(".brief-preview")).toHaveCount(0);
+});
+
+test("review quiz freezes the selection, excludes disputes and keeps scores private", async ({
+  page,
+}) => {
+  await bridge(page, { multipleQuizFiles: true });
+  await startComparison(page);
+  await page.getByRole("button", { name: "本地复核", exact: true }).click();
+  const panel = page.getByRole("region", { name: "本地复核" });
+  await expect(panel).toContainText("全局索引 2/2");
+  await panel.getByLabel(/复核决定 R15/).selectOption("issue");
+  await panel.getByRole("button", { name: "跨文件自测" }).click();
+  const group = panel.getByLabel("自测范围");
+  await group.selectOption("config");
+  await expect(panel).toContainText("当前没有可出题的差异，未评分");
+  await group.selectOption("test");
+  await expect(panel).toContainText("可选 1 个文件");
+  await group.selectOption("");
+  await panel.getByRole("button", { name: "准备自测预览" }).click();
+  const quiz = page.getByRole("region", { name: "跨文件自测" });
+  await quiz.getByText("查看将发送的源码").click();
+  await expect(quiz.locator("pre")).toHaveCount(2);
+  expect(
+    await page.evaluate(() => (window as unknown as { reviewSources: unknown }).reviewSources),
+  ).toEqual([
+    { snapshotId: "frozen-1", fileId: "first", starts: [1] },
+    { snapshotId: "frozen-1", fileId: "second", starts: [1] },
+  ]);
+  await quiz.getByRole("button", { name: "生成测验" }).click();
+  await expect(quiz).toContainText("有效题目 3 / 目标 6");
+  await quiz.getByRole("radio", { name: "我不确定" }).check();
+  await quiz.getByRole("button", { name: "下一题" }).click();
+  await quiz.getByRole("radio").nth(1).check();
+  await quiz.getByRole("button", { name: "下一题" }).click();
+  await quiz.getByRole("radio").nth(1).check();
+  await quiz.getByRole("button", { name: "交卷评分" }).click();
+  await expect(quiz).toContainText("答对 1 / 3 题");
+  await quiz.getByRole("button", { name: "题目有误" }).nth(1).click();
+  await expect(quiz).toContainText("答对 1 / 2 题");
+  await quiz.getByRole("button", { name: "只看错题和不确定" }).click();
+  await expect(quiz.locator("article")).toHaveCount(1);
+  await expect(quiz.locator("article")).toContainText("第 1 题 · 不确定");
+  await panel.getByRole("button", { name: "结论" }).click();
+  await expect(panel).toContainText("答对 1/2 · 不确定 1 · 争议 1");
+  await panel.getByText("预览与分享复核记录").click();
+  const markdown = panel.getByLabel("Markdown 预览");
+  await expect(markdown).toContainText("R15 · 文件 1 · 改后 L2");
+  await expect(markdown).not.toContainText("withdraw");
+  await panel.getByLabel("在 Markdown 中附上相对路径").check();
+  await expect(markdown).toContainText("src/withdraw.ts");
+  await panel.getByText("JSON 预览", { exact: true }).click();
+  const json = await panel.getByLabel("JSON 预览").innerText();
+  expect(JSON.parse(json).comprehension).toMatchObject({
+    issues: [{ file: 1, rule: "R15", afterLine: 2 }],
+    validation: "unlinked",
+  });
+  expect(json).not.toMatch(/withdraw|\/repo|余额|答对|测验|balance|frozen-1|score|quiz/i);
+  const download = page.waitForEvent("download");
+  await panel.getByRole("button", { name: "导出复核 JSON" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("diffkin-review.json");
+  const stream = await file.createReadStream();
+  let downloaded = "";
+  for await (const chunk of stream) downloaded += chunk.toString();
+  expect(downloaded).toBe(json);
+});
+
+test("quiz marks all disputed as ungraded and reanswers locally", async ({ page }) => {
+  await bridge(page);
+  await open(page, false);
+  await page.getByRole("button", { name: "变更测验", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "变更测验" });
+  await panel.getByRole("button", { name: "生成测验" }).click();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    for (let i = 0; i < 3; i++) {
+      await panel.getByRole("radio", { name: "我不确定" }).check();
+      await panel.getByRole("button", { name: i === 2 ? "交卷评分" : "下一题" }).click();
+    }
+    if (!attempt) {
+      for (let i = 0; i < 3; i++)
+        await panel.getByRole("button", { name: "题目有误" }).first().click();
+      await panel.getByRole("button", { name: "重答这套题" }).click();
+    }
+  }
+  await expect(panel).toContainText("全部题目有争议，未评分");
+  await panel.getByRole("button", { name: "撤销争议" }).first().click();
+  await expect(panel).toContainText("答对 0 / 1 题");
+  const calls = await page.evaluate(
+    () => (window as unknown as { __DIFFKIN_TEST_CALLS__: string[] }).__DIFFKIN_TEST_CALLS__,
+  );
+  expect(calls.filter((c) => c === "quiz_generate")).toHaveLength(1);
 });

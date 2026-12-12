@@ -86,6 +86,7 @@ fn main() -> std::io::Result<()> {
         CodeExplanation::decl(&config),
         ExplanationResult::decl(&config),
         QuizEvidence::decl(&config),
+        ReviewQuizSource::decl(&config),
         PreparedQuiz::decl(&config),
         QuizRequest::decl(&config),
         QuizQuestion::decl(&config),

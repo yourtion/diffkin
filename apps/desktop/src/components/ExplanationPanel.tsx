@@ -9,6 +9,7 @@ import type {
   PreparedExplanation,
   PreparedQuiz,
   QuizResult,
+  ReviewQuizSource,
 } from "@diffkin/protocol";
 import { explanationClient } from "../lib/explanation-client";
 import { message } from "../lib/client";
@@ -16,7 +17,7 @@ import { providerNames as names, aiSettings, rememberSettings } from "../lib/loc
 import { PromptEditor } from "./PromptEditor";
 import { useApiConnection, ApiFields } from "./ApiFields";
 import { savedPrompt, savePrompt } from "../lib/prompts";
-import { QuizSheet } from "./QuizSheet";
+import { QuizSheet, type QuizScore } from "./QuizSheet";
 import { changedBlocks } from "../lib/overview";
 import "./explanation.css";
 
@@ -153,27 +154,67 @@ function Answer({ result, context }: { result: ExplanationResult; context: Expla
 
 type FormProps = {
   mode: Mode;
-  comparisonId: string;
-  fileId: string;
-  eventId: string | null;
-  rawStart: number | null;
   preferred: ExplanationProvider | null;
   onPreferred: (provider: ExplanationProvider) => void;
-};
-function ExplanationForm({
-  mode,
-  comparisonId,
-  fileId,
-  eventId,
-  rawStart,
-  preferred,
-  onPreferred,
-}: FormProps) {
+} & (
+  | {
+      comparisonId: string;
+      fileId: string;
+      eventId: string | null;
+      rawStart: number | null;
+      sources?: never;
+      onScore?: never;
+    }
+  | {
+      mode: "quiz";
+      sources: ReviewQuizSource[];
+      onScore: (score: QuizScore | null) => void;
+      comparisonId?: never;
+      fileId?: never;
+      eventId?: never;
+      rawStart?: never;
+    }
+);
+
+export function ReviewQuizForm({
+  sources,
+  onScore,
+}: {
+  sources: ReviewQuizSource[];
+  onScore: (score: QuizScore | null) => void;
+}) {
+  const [preferred, setPreferred] = useState(() => aiSettings().provider);
+  return (
+    <section className="explanation-panel" aria-label="跨文件自测">
+      <ExplanationForm
+        mode="quiz"
+        sources={sources}
+        onScore={onScore}
+        preferred={preferred}
+        onPreferred={setPreferred}
+      />
+    </section>
+  );
+}
+
+function ExplanationForm(props: FormProps) {
+  const {
+    mode,
+    comparisonId,
+    fileId,
+    eventId,
+    rawStart,
+    sources,
+    onScore,
+    preferred,
+    onPreferred,
+  } = props;
+  const promptMode = sources ? "mrQuiz" : mode;
   const [prepared, setPrepared] = useState<PreparedExplanation | PreparedQuiz | null>(null);
   const [question, setQuestion] = useState("");
   const [model, setModel] = useState("");
   const connection = useApiConnection();
-  const [template, setTemplate] = useState(() => savedPrompt(mode));
+  const [template, setTemplate] = useState(() => savedPrompt(promptMode));
   const [result, setResult] = useState<
     ((ExplanationResult | QuizResult) & { jobId: string }) | null
   >(null);
@@ -184,8 +225,9 @@ function ExplanationForm({
     let current = true;
     let preparing = true;
     const id = crypto.randomUUID();
-    const preview =
-      mode === "quiz"
+    const preview = sources
+      ? explanationClient.prepareReviewQuiz(sources, id)
+      : mode === "quiz"
         ? explanationClient.prepareQuiz(comparisonId, fileId, rawStart, id)
         : explanationClient.prepare(comparisonId, fileId, eventId, rawStart, id);
     preview
@@ -204,7 +246,7 @@ function ExplanationForm({
       if (activeJob.current) void explanationClient.cancel(activeJob.current).catch(() => {});
       activeJob.current = null;
     };
-  }, [mode, comparisonId, fileId, eventId, rawStart]);
+  }, [mode, comparisonId, fileId, eventId, rawStart, sources]);
   const provider =
     prepared?.tools.find((t) => t.provider === preferred)?.provider ??
     prepared?.tools.find((t) => t.executable)?.provider ??
@@ -240,6 +282,7 @@ function ExplanationForm({
         ("provider" in answer && answer.provider !== provider)
       )
         throw new Error("结果与当前选择不一致，请重试");
+      onScore?.(null);
       setResult({ ...answer, jobId: id });
     } catch (cause) {
       if (activeJob.current === id) setError(message(cause));
@@ -260,7 +303,14 @@ function ExplanationForm({
   if (result && "quiz" in result && prepared && "evidence" in prepared) {
     return (
       <>
+        {prepared.review && (
+          <p>
+            有效题目 {result.quiz.questions.length} / 目标 {prepared.questionCount}{" "}
+            道。仅对有效且无争议的题目计分。
+          </p>
+        )}
         <QuizSheet
+          onScore={onScore}
           key={result.jobId}
           quiz={result.quiz}
           evidence={prepared.evidence}
@@ -278,8 +328,8 @@ function ExplanationForm({
         <>
           {"evidence" in prepared && (
             <p>
-              共 {prepared.questionCount} 道单选题 · 新增 {prepared.added} 行，删除{" "}
-              {prepared.removed} 行
+              {prepared.review ? "目标最多" : "共"} {prepared.questionCount} 道单选题 · 新增{" "}
+              {prepared.added} 行，删除 {prepared.removed} 行
             </p>
           )}
           <details className="explanation-preview">
@@ -358,11 +408,11 @@ function ExplanationForm({
             </details>
           )}
           <PromptEditor
-            mode={mode}
+            mode={promptMode}
             value={template}
             onChange={(value) => {
               setTemplate(value);
-              savePrompt(mode, value);
+              savePrompt(promptMode, value);
             }}
             disabled={running}
           />

@@ -641,6 +641,12 @@ interface ComprehensionRecord {
 
 本机 HTTP 回归用合成边界条件核对请求正文和引用。真实接入点验证需显式设置 `DIFFKIN_BRIEF_BASE_URL`、`DIFFKIN_BRIEF_MODEL` 和按需提供的 `DIFFKIN_BRIEF_API_KEY`，在仓库根目录执行 `cargo test -p diffkin-explanation live_synthetic_brief -- --ignored --nocapture`。这会发送一次合成差异，可能产生推理费用。请通过安全的本机环境提供密钥，避免写入仓库或命令历史。
 
+### 开发分支的自测与结论
+
+[跨文件自测](usage.md#跨文件自测与结论)按当前范围或单个本地分组冻结片段。Rust 按快照、文件和差异块起点重新取证，校验模板和题目引用。题目不足时保留有效题，零有效题不评分。争议题不计分，重答保留争议标记。结论只保留当前范围最近一次自测摘要，尚未关联固定提交验证或持久化答题历史。
+
+分享时仅提取覆盖计数、复核进度和用户确认的问题位置。Markdown 可选相对路径，JSON 的 `comprehension` 使用文件编号。两者均排除测验结果和自由文本。用 `apps/desktop/tests/review.spec.ts` 检查选择、重答、争议、未评分与导出边界。
+
 ### 开发分支的本地复核验收
 
 在仓库根目录运行以下命令。两次比较均有差异，预期退出码为 1。第一条包含源码，第二条只输出相对路径、固定提交、文件依据和索引摘要。

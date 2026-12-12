@@ -192,6 +192,7 @@ fn main() {
             explanation_commands::overview_run,
             explanation_commands::brief_prepare,
             explanation_commands::brief_run,
+            explanation_commands::review_quiz_prepare,
             explanation_commands::quiz_prepare,
             explanation_commands::quiz_generate,
             cancel_job,

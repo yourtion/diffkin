@@ -13,6 +13,9 @@ import type { FileAnalysisCache } from "../lib/file-analysis-cache";
 import { useLocalReview } from "../lib/use-local-review";
 import { Evidence } from "./Evidence";
 import { ReviewBrief } from "./ReviewBrief";
+import { ReviewQuiz } from "./ReviewQuiz";
+import { ReviewShare } from "./ReviewShare";
+import type { QuizScore } from "./QuizSheet";
 import "./local-review.css";
 
 const groups: Record<ReviewGroup, string> = {
@@ -57,6 +60,7 @@ type Props = {
   cache: FileAnalysisCache;
   onFile: (entry: Entry) => void;
   total: number;
+  reviewed: number;
   catalogSize: number;
   scope: string;
 };
@@ -92,6 +96,7 @@ export function LocalReview({
   onFile,
   total,
   catalogSize,
+  reviewed,
   scope,
 }: Props) {
   const { scans, done, paused, setPaused, retry, running } = useLocalReview(
@@ -114,7 +119,11 @@ export function LocalReview({
       setWriteFailed(true);
     }
   }
-  const [tab, setTab] = useState<"flags" | "groups" | "summary" | "brief">("flags");
+  const [tab, setTab] = useState<"flags" | "groups" | "summary" | "brief" | "quiz">("flags");
+  const [latest, setLatest] = useState<{ scope: string; group: string; score: QuizScore } | null>(
+    null,
+  );
+  const score = latest?.scope === scope ? latest.score : null;
   const [group, setGroup] = useState("");
   const [status, setStatus] = useState("");
   const [location, setLocation] = useState({ scope: "", page: 0 });
@@ -169,7 +178,7 @@ export function LocalReview({
   const items =
     tab === "summary"
       ? issues
-      : tab === "brief"
+      : tab === "brief" || tab === "quiz"
         ? []
         : tab === "flags"
           ? flags.filter((item) => !status || decision(item) === status)
@@ -187,6 +196,9 @@ export function LocalReview({
     counts.get("partial") ||
     counts.get("failed") ||
     counts.get("metadata");
+  const numbers = new Map(
+    tab === "summary" ? matches.map((entry, i) => [entry, i + 1] as const) : [],
+  );
   return (
     <section className="local-review" aria-label="本地复核">
       <div className="scan-progress">
@@ -217,6 +229,9 @@ export function LocalReview({
         </button>
         <button aria-pressed={tab === "brief"} onClick={() => setTab("brief")}>
           AI 速览
+        </button>
+        <button aria-pressed={tab === "quiz"} onClick={() => setTab("quiz")}>
+          跨文件自测
         </button>
         <button aria-pressed={tab === "summary"} onClick={() => setTab("summary")}>
           结论
@@ -258,15 +273,54 @@ export function LocalReview({
           </strong>
           <p>
             {incomplete ? "存在未覆盖的内容，请核对文件状态。" : ""}
-            规则只提供线索，复核决定与文件已读标记相互独立。未关联验证或测验结果。
+            文件已审查 {reviewed}/{matches.length}。规则只提供线索，验证结果未关联。
           </p>
+          <p>
+            {score
+              ? "最近一次自测 · " +
+                latest?.group +
+                " · " +
+                (score.graded ? "答对 " + score.correct + "/" + score.graded : "未评分") +
+                " · 不确定 " +
+                score.unsure +
+                " · 争议 " +
+                score.disputed
+              : "当前范围暂无自测评分。"}
+          </p>
+          <ReviewShare
+            key={scope}
+            paths={matches.map((entry) => entry.file.path)}
+            report={{
+              files: matches.length,
+              reviewed,
+              incomplete: Boolean(incomplete),
+              pending: open,
+              handled: flags.length - open,
+              groups: Object.fromEntries(
+                Object.entries(groups).map(([id, label]) => [label, counts.get(id) ?? 0]),
+              ),
+              issues: issues.map(({ entry, flag }) => ({
+                file: numbers.get(entry)!,
+                rule: flag!.rule,
+                afterLine: flag!.afterLine,
+              })),
+            }}
+          />
           <h4>已确认的问题</h4>
         </div>
       )}
       {tab === "brief" && !settingsOpen && (
         <ReviewBrief key={scope} entries={matches} api={api} cache={cache} />
       )}
-      {tab !== "brief" && !items.length && (
+      {tab === "quiz" && !settingsOpen && (
+        <ReviewQuiz
+          key={scope}
+          blocks={blocks}
+          groups={groups}
+          onScore={(group, score) => setLatest(score ? { scope, group, score } : null)}
+        />
+      )}
+      {tab !== "brief" && tab !== "quiz" && !items.length && (
         <p className="overview-empty">
           {running && !paused
             ? "正在建立索引…"
@@ -297,6 +351,7 @@ export function LocalReview({
                     : note}
               </strong>
               <span>
+                {tab === "summary" && "文件 " + numbers.get(entry) + " · "}
                 {path}
                 {line ? " · 改后 L" + line : hunk?.beforeLine ? " · 改前 L" + hunk.beforeLine : ""}
               </span>

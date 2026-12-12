@@ -611,6 +611,7 @@ export function ChangeOverview({
               cache={cache}
               onFile={onFile}
               total={total}
+              reviewed={matches.filter(checked).length}
               catalogSize={entries.length}
               scope={scopeKey}
             />

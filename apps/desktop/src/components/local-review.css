@@ -106,3 +106,23 @@
   gap: 8px;
   margin-top: 14px;
 }
+
+.review-share {
+  margin-block: 12px;
+}
+.review-share summary {
+  cursor: pointer;
+  color: var(--on-tint);
+  margin-block: 10px;
+}
+.review-share pre {
+  overflow: auto;
+  max-height: 240px;
+  padding: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+}
+.local-review .explanation-actions {
+  flex-wrap: wrap;
+}

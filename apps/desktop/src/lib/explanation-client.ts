@@ -10,6 +10,7 @@ import type {
   LocalApiConnection,
   ExplanationResult,
   PreparedExplanation,
+  ReviewQuizSource,
   PreparedQuiz,
   QuizResult,
   QuizRequest,
@@ -30,6 +31,8 @@ export const explanationClient = {
     invoke("explanation_prepare", { comparisonId, fileId, eventId, rawStart, jobId }),
   run: (request: ExplanationRequest, jobId: string): Promise<ExplanationResult> =>
     invoke("explanation_run", { request, jobId }),
+  prepareReviewQuiz: (sources: ReviewQuizSource[], jobId: string): Promise<PreparedQuiz> =>
+    invoke("review_quiz_prepare", { sources, jobId }),
   prepareQuiz: (
     comparisonId: string,
     fileId: string,

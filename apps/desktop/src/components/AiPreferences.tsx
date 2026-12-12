@@ -9,6 +9,7 @@ const tasks = {
   brief: "分批速览与风险",
   explain: "代码解释",
   quiz: "变更测验",
+  mrQuiz: "跨文件自测",
 } as const;
 
 export function AiPreferences() {

@@ -10,9 +10,18 @@ pub struct QuizEvidence {
     pub diff: String,
 }
 
+#[derive(Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReviewQuizSource {
+    pub snapshot_id: String,
+    pub file_id: String,
+    pub starts: Vec<u32>,
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PreparedQuiz {
+    pub review: bool,
     pub id: String,
     pub evidence: Vec<QuizEvidence>,
     pub added: u32,

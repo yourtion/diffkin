@@ -93,11 +93,57 @@ pub async fn quiz_prepare(
         .fetch_add(1, Ordering::Relaxed)
         .to_string();
     let prepared = builder.finish(id, diffkin_explanation::tools())?;
+    store_quiz(&explanations, &prepared);
+    Ok(prepared)
+}
+
+fn store_quiz(explanations: &Explanations, prepared: &PreparedQuiz) {
     let mut quizzes = explanations.quizzes.lock().unwrap();
     if quizzes.len() == 8 {
         quizzes.pop_front();
     }
     quizzes.push_back(prepared.clone());
+}
+
+fn read_frozen(
+    worker: &Shared,
+    id: &str,
+    file_id: &str,
+    token: &AtomicBool,
+) -> Result<Arc<diffkin_domain::FileAnalysis>, RepositoryError> {
+    crate::check_cancel(token)?;
+    let snapshot = worker.snapshot(id)?;
+    if let Some(hit) = worker.cached(id, file_id) {
+        return Ok(hit);
+    }
+    let _permit = crate::permit(&worker.analysis_gate, token)?;
+    let result = diffkin_application::analyze_file(snapshot.read_file(file_id)?, token)?;
+    crate::check_cancel(token)?;
+    Ok(worker.remember(id.to_owned(), file_id.to_owned(), result))
+}
+
+#[tauri::command]
+pub async fn review_quiz_prepare(
+    sources: Vec<diffkin_domain::ReviewQuizSource>,
+    job_id: String,
+    state: State<'_, Shared>,
+    explanations: State<'_, Explanations>,
+) -> Result<PreparedQuiz, RepositoryError> {
+    let runtime = state.inner().clone();
+    let worker = runtime.clone();
+    let token = runtime.begin(&job_id)?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        diffkin_explanation::quiz::prepare_review(
+            &sources,
+            |source| read_frozen(&worker, &source.snapshot_id, &source.file_id, &token),
+            &token,
+        )
+    })
+    .await
+    .map_err(internal);
+    runtime.finish(&job_id);
+    let prepared = result??;
+    store_quiz(&explanations, &prepared);
     Ok(prepared)
 }
 
@@ -178,19 +224,7 @@ pub async fn brief_prepare(
     let result = tauri::async_runtime::spawn_blocking(move || {
         diffkin_explanation::brief::prepare(
             options,
-            |source| {
-                let id = &source.snapshot_id;
-                let file_id = &source.file_id;
-                let snapshot = worker.snapshot(id)?;
-                if let Some(hit) = worker.cached(id, file_id) {
-                    return Ok(hit);
-                }
-                let _permit = crate::permit(&worker.analysis_gate, &token)?;
-                let result =
-                    diffkin_application::analyze_file(snapshot.read_file(file_id)?, &token)?;
-                crate::check_cancel(&token)?;
-                Ok(worker.remember(id.clone(), file_id.clone(), result))
-            },
+            |source| read_frozen(&worker, &source.snapshot_id, &source.file_id, &token),
             &token,
         )
     })
