@@ -3,6 +3,7 @@ import type { OverviewContext, OverviewAnswer } from "@diffkin/protocol";
 import { message, type DiffkinClient } from "../lib/client";
 import type { FileAnalysisCache } from "../lib/file-analysis-cache";
 import { explanationClient } from "../lib/explanation-client";
+import { RequestTimer } from "./RequestTimer";
 import { rememberSettings } from "../lib/local-ai";
 import { savedPrompt, savePrompt } from "../lib/prompts";
 import { ApiFields, useApiConnection } from "./ApiFields";
@@ -143,7 +144,7 @@ export function OverviewAI({
         disabled={running}
       />
       <p>点击生成后，模板选用的上下文会发送到 {connection.baseUrl}。</p>
-      <div>
+      <div className="explanation-actions">
         <button
           className="primary"
           disabled={!context || running || !connection.ready || !template.trim()}
@@ -162,6 +163,7 @@ export function OverviewAI({
             取消生成
           </button>
         )}
+        {running && <RequestTimer />}
       </div>
       {error && <p role="alert">{error}</p>}
       {answer && (

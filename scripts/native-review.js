@@ -26,6 +26,12 @@
     }
     return read();
   }
+  async function checkTimer(root, limit) {
+    const timer = await wait(() => find('[role="timer"]', root));
+    check(timer.textContent.includes(`请求时限 ${limit} 秒`));
+    await wait(() => !timer.isConnected || /已等待 [1-9]\d* 秒/.test(timer.textContent), 5000);
+    return timer.isConnected;
+  }
   async function click(name, root) {
     const b = await wait(() => button(name, root));
     b.click();
@@ -102,6 +108,7 @@
     check(url.value === baseUrl && id.value === model && password.value === key);
     await stage("brief-send");
     await click("确认发送 1 批", brief);
+    report.briefTick = await checkTimer(brief, 120);
     await wait(
       () => brief.textContent.includes("已完成 1/1 批") || find('[role="alert"]', brief),
       130000,
@@ -134,8 +141,9 @@
     check(fields[0].value === baseUrl && fields[1].value === model && fields[2].value === key);
     await stage("quiz-send");
     await click("生成测验", quiz);
+    report.quizTick = await checkTimer(quiz, 280);
     // Eight questions allow up to 120 + 8 × 20 seconds in the backend.
-    await wait(() => find('.quiz-sheet, [role="alert"]', quiz), 290000);
+    await wait(() => find('.quiz-sheet, [role="alert"], output.notice', quiz), 290000);
     check(find(".quiz-sheet", quiz));
     await stage("score");
     const count = await answer(quiz, false);
@@ -179,7 +187,7 @@
     report.complete = true;
     report.stage = "done";
   } catch {
-    const alert = find('[role="alert"]')?.textContent ?? "";
+    const alert = find('[role="alert"], .explanation-panel output.notice')?.textContent ?? "";
     report.http = alert.match(/HTTP (\d{3})/)?.[1] ?? null;
     report.error = ["超时", "连接", "无效", "解析", "格式", "引用", "证据", "题目", "JSON"].filter(
       (s) => alert.includes(s),

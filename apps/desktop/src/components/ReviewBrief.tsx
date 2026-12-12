@@ -8,6 +8,7 @@ import { aiSettings, providerNames, rememberSettings } from "../lib/local-ai";
 import { savedPrompt } from "../lib/prompts";
 import { ApiFields, useApiConnection } from "./ApiFields";
 import { PromptEditor } from "./PromptEditor";
+import { RequestTimer } from "./RequestTimer";
 import { Evidence } from "./Evidence";
 
 type Props = { entries: Entry[]; api: DiffkinClient; cache: FileAnalysisCache };
@@ -77,6 +78,10 @@ export function ReviewBrief({ entries, api, cache }: Props) {
     if (!preview || current.current) return;
     setError("");
     rememberSettings(provider, connection.request.baseUrl, model);
+    // A retry supersedes the previous failure, while completed batches stay visible.
+    setResults((previous) =>
+      Object.fromEntries(Object.entries(previous).filter(([, value]) => typeof value !== "string")),
+    );
     for (const index of pending) {
       const id = crypto.randomUUID();
       current.current = id;
@@ -173,7 +178,7 @@ export function ReviewBrief({ entries, api, cache }: Props) {
       )}
       {busy && (
         <output>
-          {busy}{" "}
+          {busy} {preview && <RequestTimer key={busy} />}{" "}
           <button
             onClick={() => {
               stop();

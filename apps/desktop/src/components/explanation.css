@@ -52,6 +52,7 @@
   font-size: var(--fs-xs);
 }
 .explanation-actions {
+  flex-wrap: wrap;
   margin: 10px 0;
 }
 .explanation-answer {

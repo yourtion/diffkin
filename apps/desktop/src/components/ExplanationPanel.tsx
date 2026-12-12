@@ -14,6 +14,7 @@ import type {
 import { explanationClient } from "../lib/explanation-client";
 import { message } from "../lib/client";
 import { providerNames as names, aiSettings, rememberSettings } from "../lib/local-ai";
+import { RequestTimer } from "./RequestTimer";
 import { PromptEditor } from "./PromptEditor";
 import { useApiConnection, ApiFields } from "./ApiFields";
 import { savedPrompt, savePrompt } from "../lib/prompts";
@@ -300,6 +301,12 @@ function ExplanationForm(props: FormProps) {
     setRunning(false);
     setError(mode === "quiz" ? "已取消出题。" : "已取消解释。");
   }
+  const progress = running && prepared && (
+    <>
+      <button onClick={cancel}>{mode === "quiz" ? "取消出题" : "取消解释"}</button>
+      <RequestTimer questions={"evidence" in prepared ? prepared.questionCount : 0} />
+    </>
+  );
   if (result && "quiz" in result && prepared && "evidence" in prepared) {
     return (
       <>
@@ -317,7 +324,7 @@ function ExplanationForm(props: FormProps) {
           generating={running}
           onGenerate={() => void run()}
         />
-        {running && <button onClick={cancel}>取消出题</button>}
+        {progress && <div className="explanation-actions">{progress}</div>}
         {error && <output className="notice">{error}</output>}
       </>
     );
@@ -439,9 +446,7 @@ function ExplanationForm(props: FormProps) {
                     ? "重新生成"
                     : "生成解释"}
             </button>
-            {running && (
-              <button onClick={cancel}>{mode === "quiz" ? "取消出题" : "取消解释"}</button>
-            )}
+            {progress}
           </div>
         </>
       )}

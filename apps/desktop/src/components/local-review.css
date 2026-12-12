@@ -123,6 +123,3 @@
   overflow-wrap: anywhere;
   background: var(--surface);
 }
-.local-review .explanation-actions {
-  flex-wrap: wrap;
-}

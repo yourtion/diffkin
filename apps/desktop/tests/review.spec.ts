@@ -1136,7 +1136,9 @@ test("changing explanation scope cancels its request and discards late answers",
   const panel = page.getByRole("complementary", { name: "AI 变更解释" });
   await expect(panel.getByLabel("解释范围")).toHaveValue("raw:1");
   await panel.getByRole("button", { name: "生成解释", exact: true }).click();
+  await expect(panel.getByRole("timer")).toContainText("请求时限 120 秒");
   await panel.getByLabel("解释范围").selectOption("file");
+  await expect(panel.getByRole("timer")).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "生成解释", exact: true })).toBeEnabled();
   await page.waitForTimeout(450);
   await expect(panel.getByRole("region", { name: "生成的解释" })).toHaveCount(0);
@@ -1234,7 +1236,9 @@ test("a scope switch discards late quiz questions", async ({ page }) => {
   await page.getByRole("button", { name: "变更测验", exact: true }).click();
   const panel = page.getByRole("complementary", { name: "变更测验" });
   await panel.getByRole("button", { name: "生成测验" }).click();
+  await expect(panel.getByRole("timer")).toContainText("请求时限 180 秒");
   await panel.getByLabel("测验范围").selectOption("raw:1");
+  await expect(panel.getByRole("timer")).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "生成测验" })).toBeEnabled();
   await page.waitForTimeout(400);
   await expect(panel.getByRole("region", { name: "答题" })).toHaveCount(0);
@@ -1313,7 +1317,9 @@ test("a new overview scope cancels its pending model answer", async ({ page }) =
   await page.getByRole("button", { name: "AI 综述", exact: true }).click();
   await page.getByLabel("模型名称").fill("fixture-model");
   await page.getByRole("button", { name: "生成综述" }).click();
+  await expect(page.getByRole("timer")).toContainText("请求时限 120 秒");
   await page.getByLabel("搜索变更路径").fill("withdraw");
+  await expect(page.getByRole("timer")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "生成综述" })).toBeEnabled();
   await page.waitForTimeout(600);
   await expect(page.getByRole("heading", { name: "审查摘要" })).toHaveCount(0);
@@ -1614,8 +1620,9 @@ function briefCalls(page: Page) {
   );
 }
 test("brief previews without credentials and retries only remaining batches", async ({ page }) => {
-  await bridge(page);
+  await bridge(page, { briefDelay: 600 });
   const panel = await prepareBrief(page);
+  await expect(panel.getByRole("timer")).toHaveCount(0);
   expect(await briefCalls(page)).toBe(0);
   const options = await page.evaluate(
     () => (window as unknown as { briefOptions: unknown }).briefOptions,
@@ -1634,7 +1641,10 @@ test("brief previews without credentials and retries only remaining batches", as
   await panel.getByRole("button", { name: /withdraw.ts · 改后 L2/ }).click();
   await expect(panel.locator("[data-evidence]")).toContainText("return balance >= amount");
   await panel.getByRole("button", { name: "确认发送剩余 1 批" }).click();
+  await expect(panel.getByRole("timer")).toContainText("请求时限 120 秒");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
   await expect(panel).toContainText("已完成 2/2 批");
+  await expect(panel.getByRole("timer")).toHaveCount(0);
   expect(await briefCalls(page)).toBe(3);
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
     "local-test-secret",
@@ -1644,12 +1654,14 @@ test("brief previews without credentials and retries only remaining batches", as
   await expect(panel.locator("article")).toHaveCount(0);
 });
 test("brief cancellation ignores late results and stops the queue", async ({ page }) => {
-  await bridge(page, { briefDelay: 300 });
+  await bridge(page, { briefDelay: 2200 });
   const panel = await prepareBrief(page);
   await panel.getByRole("button", { name: "确认发送 2 批" }).click();
+  await expect(panel.getByRole("timer")).toHaveText(/已等待 [1-9] 秒 · 请求时限 120 秒/);
   await panel.getByRole("button", { name: "取消速览" }).click();
+  await expect(panel.getByRole("timer")).toHaveCount(0);
   await expect(panel.getByRole("alert")).toContainText("已取消");
-  await page.waitForTimeout(420);
+  await page.waitForTimeout(1300);
   expect(await briefCalls(page)).toBe(1);
   await expect(panel).toContainText("已完成 0/2 批");
   await panel.getByLabel("模型名称").fill("updated");
