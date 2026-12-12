@@ -1086,6 +1086,7 @@ export function App({
           }}
           headingRef={overviewHeading}
           workspaceId={workspaceSession?.config.id ?? null}
+          workspaceSnapshotId={workspaceSession?.activeSnapshotId ?? null}
           aiSettingsOpen={showPreferences}
           repositories={overviewRepos}
           visible={overviewVisible}

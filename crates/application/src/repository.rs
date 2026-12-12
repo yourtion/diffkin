@@ -1380,6 +1380,49 @@ impl FrozenComparison {
 }
 
 /// Capture once; a stale working tree is reported instead of silently combining generations.
+/// Pin both tips before asking Git for all best bases. Never switch silently
+/// to a two-dot comparison if history is absent, ambiguous or incomplete.
+pub fn branch_range(
+    spec: &ComparisonSpec,
+    cancel: &AtomicBool,
+) -> Result<diffkin_domain::BranchRange, RepositoryError> {
+    let invalid = |message: &str| RepositoryError::InvalidRevision {
+        message: message.into(),
+    };
+    if spec.mode != CompareMode::Commits {
+        return Err(invalid("分支审查需要选择两个提交（--mode commits）"));
+    }
+    let context = open_context(spec, cancel, Instant::now() + CAPTURE_BUDGET)?;
+    let [left, right] = spec.commit_revisions();
+    let base = context.resolve(left)?;
+    let head = context.resolve(right)?;
+    let shallow = context.required(&["rev-parse", "--is-shallow-repository"], None)?;
+    if shallow.trim_ascii() != b"false" {
+        return Err(invalid("浅克隆可能缺失历史，请手动选择基准提交"));
+    }
+    let result = context.git(&["merge-base", "--all", &base, &head], None)?;
+    if !result.success {
+        return Err(invalid(
+            "无法确定共同基准，历史可能不相交或不完整，请手动选择基准提交",
+        ));
+    }
+    let output = String::from_utf8_lossy(&result.stdout);
+    let mut bases = output.split_whitespace();
+    let merge_base = bases
+        .next()
+        .ok_or_else(|| invalid("没有共同基准，请手动选择基准提交"))?;
+    if bases.next().is_some() {
+        return Err(invalid("存在多个最佳共同基准，请手动选择基准提交"));
+    }
+    validate_oid(merge_base)?;
+    context.check()?;
+    Ok(diffkin_domain::BranchRange {
+        base,
+        head,
+        merge_base: merge_base.into(),
+    })
+}
+
 pub fn capture(
     spec: &ComparisonSpec,
     cancel: &AtomicBool,

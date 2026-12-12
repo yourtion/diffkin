@@ -953,3 +953,75 @@ fn disk_path_limit_is_checked_before_creating_snapshot_storage() {
     ));
     assert!(!root.exists());
 }
+
+#[test]
+fn branch_review_pins_the_fork_and_excludes_base_only_changes() {
+    let repo = Repo::new();
+    repo.write("common.txt", "shared");
+    let fork = repo.commit();
+    repo.git(&["branch", "feature"]);
+    repo.write("base.txt", "base-only");
+    let main = repo.commit();
+    repo.git(&["switch", "feature"]);
+    repo.write("feature.txt", "feature-only");
+    let target = repo.commit();
+    let mut spec = repo.spec(CompareMode::Commits);
+    spec.base = Some("main".into());
+    spec.head = Some("feature".into());
+    let cancel = AtomicBool::new(false);
+    let direct = capture(&spec, &cancel).unwrap();
+    assert_eq!(direct.manifest(0, 10).total_files, 2);
+    let range = diffkin_application::repository::branch_range(&spec, &cancel).unwrap();
+    assert_eq!(range.base, main);
+    assert_eq!(range.merge_base, fork);
+    assert_eq!(range.head, target);
+    repo.write("later.txt", "late");
+    repo.commit();
+    spec.base = Some(range.merge_base);
+    spec.head = Some(range.head);
+    let pinned = capture(&spec, &cancel).unwrap();
+    assert_eq!(one(&pinned).summary.path, "feature.txt");
+}
+
+#[test]
+fn branch_review_rejects_unrelated_ambiguous_and_shallow_history() {
+    let repo = Repo::new();
+    repo.write("x", "x");
+    let first = repo.commit();
+    let tree = repo.git(&["rev-parse", "HEAD^{tree}"]);
+    let other = repo.git(&["commit-tree", &tree, "-m", "other"]);
+    let mut spec = repo.spec(CompareMode::Commits);
+    spec.base = Some(first.clone());
+    spec.head = Some(other.clone());
+    let invalid = |spec: &ComparisonSpec| {
+        diffkin_application::repository::branch_range(spec, &AtomicBool::new(false))
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(invalid(&spec).contains("无法确定共同基准"));
+    let left = repo.git(&[
+        "commit-tree",
+        &tree,
+        "-p",
+        &first,
+        "-p",
+        &other,
+        "-m",
+        "left",
+    ]);
+    let right = repo.git(&[
+        "commit-tree",
+        &tree,
+        "-p",
+        &other,
+        "-p",
+        &first,
+        "-m",
+        "right",
+    ]);
+    spec.base = Some(left);
+    spec.head = Some(right);
+    assert!(invalid(&spec).contains("多个最佳共同基准"));
+    repo.write(".git/shallow", format!("{first}\n"));
+    assert!(invalid(&spec).contains("浅克隆"));
+}

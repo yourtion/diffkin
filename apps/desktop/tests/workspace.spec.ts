@@ -210,6 +210,34 @@ async function bridge(page: Page, delayed = false, targetPaging = false) {
                 relations: [],
                 reviews: session!.reviews,
               };
+            if (command === "review_page")
+              return {
+                version: 1,
+                snapshotId: args.id,
+                totalFiles: 1,
+                offset: 0,
+                entries: [
+                  {
+                    fileId: "same-file-id",
+                    basis: "same-basis",
+                    state: "complete",
+                    flagsTruncated: false,
+                    hunks: [
+                      {
+                        id: "same-block",
+                        group: "behavior",
+                        start: 0,
+                        end: 2,
+                        added: 1,
+                        removed: 1,
+                        beforeLine: 1,
+                        afterLine: 1,
+                      },
+                    ],
+                    flags: [{ rule: "R01", afterLine: 1, rawIndex: 1 }],
+                  },
+                ],
+              };
             if (command === "list_changes")
               return {
                 id: args.id,
@@ -701,4 +729,24 @@ test("reading progress isolates matching paths in two repositories and survives 
   await page.getByRole("button", { name: "刷新工作区" }).click();
   await expect(progress).toHaveText("已审查 0/2");
   await expect(sdk).not.toBeChecked();
+});
+
+test("local decisions isolate identical evidence by repository and workspace snapshot", async ({
+  page,
+}) => {
+  await bridge(page);
+  await capture(page, false);
+  await page.getByRole("button", { name: "本地复核", exact: true }).click();
+  const review = page.getByRole("region", { name: "本地复核" });
+  await expect(review).toContainText("全局索引 2/2");
+  const sdk = review.getByLabel(/复核决定 R01 SDK/);
+  const api = review.getByLabel(/复核决定 R01 API/);
+  await sdk.selectOption("issue");
+  await expect(api).toHaveValue("open");
+  await page.reload();
+  await page.getByRole("list", { name: "已保存工作区" }).getByRole("button").click();
+  await expect(sdk).toHaveValue("issue");
+  await expect(api).toHaveValue("open");
+  await page.getByRole("button", { name: "刷新工作区" }).click();
+  await expect(sdk).toHaveValue("open");
 });

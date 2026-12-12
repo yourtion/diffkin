@@ -38,6 +38,11 @@ async function bridge(
             );
           }
           if (command === "cancel_job") return;
+          if (command === "branch_range") {
+            if ((args.spec as ComparisonSpec).repository === "/shallow")
+              throw { message: "浅克隆可能缺失历史，请手动选择基准提交" };
+            return { base: "a".repeat(40), head: "b".repeat(40), mergeBase: "c".repeat(40) };
+          }
           if (command === "list_repository_refs") {
             if (args.repository === "/slow")
               await new Promise((resolve) => setTimeout(resolve, 700));
@@ -407,4 +412,30 @@ test("complete raw verification is an explicit, persistent comparison choice", a
   await page.getByRole("button", { name: "开始审查", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "完整原文核验", exact: true })).toBeChecked();
   expect(await calls(page, "open_comparison")).toEqual([]);
+});
+
+test("branch range is opt-in and freezes both commits only after showing the local base", async ({
+  page,
+}) => {
+  await bridge(page);
+  const path = page.getByLabel("Git 仓库路径");
+  await path.fill("/shallow");
+  await page.getByLabel("比较模式").selectOption("commits");
+  const base = page.getByRole("textbox", { name: "基准（修改前）", exact: true });
+  await base.fill("main");
+  const find = page.getByRole("button", { name: "分支审查 · 查找共同基准" });
+  await find.click();
+  await expect(page.getByText(/浅克隆可能缺失历史/)).toBeVisible();
+  await expect(base).toHaveValue("main");
+  await path.fill("/repo");
+  await base.fill("main");
+  await find.click();
+  await expect(page.locator(".branch-preview")).toContainText("cccccccccc");
+  await expect(base).toHaveValue("main");
+  await page.getByRole("button", { name: "使用共同基准并固定两端" }).click();
+  await expect(base).toHaveValue("c".repeat(40));
+  await expect(page.getByRole("textbox", { name: "目标（修改后）", exact: true })).toHaveValue(
+    "b".repeat(40),
+  );
+  expect(await calls(page, "open_comparison")).toHaveLength(0);
 });

@@ -1,7 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { RepositoryRefs } from "@diffkin/protocol";
+import type { RepositoryRefs, BranchRange, ComparisonSpec } from "@diffkin/protocol";
 
 export const navigationClient = {
+  branchRange: (spec: ComparisonSpec, jobId: string): Promise<BranchRange> =>
+    invoke("branch_range", { spec, jobId }),
   pick: (): Promise<string | null> => invoke("pick_repository_directory"),
   refs: (
     repository: string,

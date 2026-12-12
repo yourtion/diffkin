@@ -1,7 +1,7 @@
 use diffkin_domain::{CompareMode, CompareRequest, ComparisonSpec};
 use std::{env, ffi::OsStr, fs::File, io::Read, process::ExitCode, sync::atomic::AtomicBool};
 
-const HELP: &str = "Diffkin — read-only code comparison\n\nUsage:\n  diffkin <before-file> <after-file>\n  diffkin --structure <before-file> <after-file>\n  diffkin --repo <directory> [--mode worktree|unstaged|staged|commits]\n          [--base <revision>] [--head <revision>] [--untracked] [--verify-all] [--path-scope <relative-path>]\n\nRepository output includes immutable source identities, metadata and structural analysis.\nCommit mode defaults to HEAD~1 versus HEAD. Worktree mode defaults to HEAD versus raw files.\nUse --verify-all for complete raw verification of tracked files within the selected scope.\nUse --path-scope to capture one literal relative file/directory; outside paths are excluded.\nNo Git filters, checkout, hooks, external diffs or object fetching are performed.\nExit codes: 0 identical, 1 different, 2 error. JSON is written to stdout.\n";
+const HELP: &str = "Diffkin — read-only code comparison\n\nUsage:\n  diffkin <before-file> <after-file>\n  diffkin --structure <before-file> <after-file>\n  diffkin --repo <directory> [--mode worktree|unstaged|staged|commits]\n          [--base <revision>] [--head <revision>] [--merge-base] [--untracked] [--verify-all] [--path-scope <relative-path>] [--review]\n\nRepository output includes immutable source identities, metadata and structural analysis.\nCommit mode defaults to HEAD~1 versus HEAD. Worktree mode defaults to HEAD versus raw files.\nUse --merge-base with --mode commits to compare the unique local common ancestor to the head.\nUse --review for local groups, edit ranges and rule signals without source text.\nUse --verify-all for complete raw verification of tracked files within the selected scope.\nUse --path-scope to capture one literal relative file/directory; outside paths are excluded.\nNo Git filters, checkout, hooks, external diffs or object fetching are performed.\nExit codes: 0 identical, 1 different, 2 error. JSON is written to stdout.\n";
 
 fn read_input(path: &OsStr) -> Result<String, String> {
     let mut bytes = Vec::new();
@@ -40,6 +40,10 @@ fn repository(args: &[std::ffi::OsString]) -> Result<ExitCode, String> {
         let flag = args[index].to_str().ok_or("Options must be UTF-8")?;
         if !seen.insert(flag) {
             return Err(format!("Duplicate option: {flag}"));
+        }
+        if matches!(flag, "--review" | "--merge-base") {
+            index += 1;
+            continue;
         }
         if flag == "--verify-all" {
             spec.verify_all = true;
@@ -92,9 +96,60 @@ fn repository(args: &[std::ffi::OsString]) -> Result<ExitCode, String> {
         return Err("--verify-all requires worktree or unstaged mode".into());
     }
     let cancel = AtomicBool::new(false);
+    let branch_range = if seen.contains("--merge-base") {
+        let range = diffkin_application::repository::branch_range(&spec, &cancel)
+            .map_err(|err| err.to_string())?;
+        spec.base = Some(range.merge_base.clone());
+        spec.head = Some(range.head.clone());
+        Some(range)
+    } else {
+        None
+    };
     let comparison =
         diffkin_application::capture(&spec, &cancel).map_err(|error| error.to_string())?;
     let manifest = comparison.manifest(0, usize::MAX);
+    if seen.contains("--review") {
+        use diffkin_application::review;
+        let mut entries = Vec::with_capacity(manifest.files.len());
+        while entries.len() < manifest.files.len() {
+            let offset = entries.len();
+            let page = review::page(
+                comparison.manifest(offset, review::PAGE_SIZE),
+                offset as u32,
+                |id| comparison.read_file(id),
+                &cancel,
+            )
+            .map_err(|error| error.to_string())?;
+            if page.entries.is_empty() {
+                return Err("Incomplete review page".into());
+            }
+            entries.extend(page.entries);
+        }
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Report<'a> {
+            version: u32,
+            snapshot_id: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            branch_range: Option<diffkin_domain::BranchRange>,
+            total_files: u32,
+            paths: std::collections::BTreeMap<&'a str, &'a str>,
+            entries: Vec<diffkin_domain::ReviewIndexEntry>,
+        }
+        print_json(&Report {
+            version: diffkin_domain::REVIEW_INDEX_VERSION,
+            snapshot_id: &manifest.id,
+            branch_range,
+            total_files: manifest.total_files,
+            paths: manifest
+                .files
+                .iter()
+                .map(|f| (f.id.as_str(), f.path.as_str()))
+                .collect(),
+            entries,
+        })?;
+        return Ok(ExitCode::from(u8::from(manifest.total_files > 0)));
+    }
     let mut files = Vec::with_capacity(manifest.files.len());
     for summary in &manifest.files {
         let file = comparison
@@ -105,9 +160,11 @@ fn repository(args: &[std::ffi::OsString]) -> Result<ExitCode, String> {
         );
     }
     let different = manifest.total_files > 0;
-    print_json(
-        &serde_json::json!({ "schemaVersion": diffkin_domain::SCHEMA_VERSION, "manifest": manifest, "files": files }),
-    )?;
+    let mut output = serde_json::json!({ "schemaVersion": diffkin_domain::SCHEMA_VERSION, "manifest": manifest, "files": files });
+    if let Some(range) = branch_range {
+        output["branchRange"] = serde_json::json!(range);
+    }
+    print_json(&output)?;
     Ok(ExitCode::from(u8::from(different)))
 }
 

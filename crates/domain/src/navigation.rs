@@ -30,3 +30,12 @@ pub struct RepositoryRefs {
     pub truncated: bool,
     pub warnings: Vec<String>,
 }
+
+/// Both input tips and the unique best common ancestor, resolved locally.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchRange {
+    pub base: String,
+    pub head: String,
+    pub merge_base: String,
+}

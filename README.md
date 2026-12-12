@@ -25,7 +25,7 @@ Diffkin 是一个轻量、本地、只读的代码审查桌面客户端。它在
 
 面向人工和 AI 生成的变更，统一「总览 → 复核 → 阅读 → 测验 → 结论」审查流程。先改善离线阅读与审查进度，再增加本地规则、按需 AI 分组和跨文件自测。固定提交验证保留独立入口。
 
-具体范围见 [Roadmap](docs/roadmap.md) 和 [AI 编码 MR 理解与复核](docs/AI-REVIEW.md)。以下使用说明以当前 Alpha 为准。
+具体范围见 [Roadmap](docs/roadmap.md) 和 [AI 编码 MR 理解与复核](docs/AI-REVIEW.md)。已发布 Alpha 和开发分支存在差异。开发分支已加入紧凑阅读、跨视图审查进度、[本地复核](docs/usage.md#本地复核)和基于共同祖先的分支审查。
 
 ---
 
@@ -92,6 +92,7 @@ CLI 与桌面应用共用快照、文本和结构内核，结果以 JSON 输出�
 cargo run -p diffkin-cli -- before.ts after.ts
 cargo run -p diffkin-cli -- --structure before.ts after.ts
 cargo run -p diffkin-cli -- --repo /path/to/repo --mode commits --base HEAD~1 --head HEAD
+cargo run -p diffkin-cli -- --repo /path/to/repo --mode commits --base main --head HEAD --merge-base --review
 cargo run -p diffkin-cli -- --repo /path/to/repo --mode worktree --untracked
 cargo run -p diffkin-cli -- --repo /path/to/repo --mode worktree --verify-all
 cargo run -p diffkin-cli -- --repo /path/to/repo --path-scope src/

@@ -66,6 +66,28 @@ fn structured_mode_and_repository_cli_share_the_application_results() {
     assert_eq!(json["manifest"]["totalFiles"], 1);
     assert_eq!(json["files"][0]["file"]["after"], "const x = 1;\n");
     assert_eq!(json["files"][0]["analysis"]["raw"]["added"], 1);
+    for i in 0..20 {
+        std::fs::write(root.join(format!("new{i}.ts")), "// TODO: private-content").unwrap();
+    }
+    let review = Command::new(env!("CARGO_BIN_EXE_diffkin"))
+        .arg("--repo")
+        .arg(&root)
+        .args(["--review", "--untracked"])
+        .output()
+        .unwrap();
+    assert_eq!(review.status.code(), Some(1));
+    let text = std::str::from_utf8(&review.stdout).unwrap();
+    assert!(!text.contains("private-content") && !text.contains(root.to_str().unwrap()));
+    let json: serde_json::Value = serde_json::from_str(text).unwrap();
+    let entries = json["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 21);
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|entry| entry["flags"][0]["rule"] == "R15")
+            .count(),
+        20
+    );
     let invalid = Command::new(env!("CARGO_BIN_EXE_diffkin"))
         .arg("--repo")
         .arg(&root)

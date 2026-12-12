@@ -18,9 +18,10 @@ import "./overview.css";
 import { statusNames, entryKey, type Entry } from "../lib/overview";
 import { ReadingPage, type ReadingSelection } from "./ReadingPage";
 import { ExplanationPanel } from "./ExplanationPanel";
+import { LocalReview } from "./LocalReview";
 import { OverviewAI } from "./OverviewAI";
 
-type View = "areas" | "read" | "files";
+type View = "areas" | "read" | "files" | "review";
 type Scope = { repository: string; directory: string };
 const order: FileStatus[] = ["added", "modified", "deleted", "renamed", "type-changed", "conflict"];
 const ordered = (counts: Map<FileStatus, number>) =>
@@ -53,7 +54,7 @@ function readPosition(key: string | null): ReadingPosition {
       value &&
       typeof value.scope?.repository === "string" &&
       typeof value.scope.directory === "string" &&
-      (["areas", "read", "files"] as const).includes(value.mode) &&
+      (["areas", "read", "files", "review"] as const).includes(value.mode) &&
       Number.isSafeInteger(value.page) &&
       value.page >= 0 &&
       Number.isFinite(value.scroll) &&
@@ -82,6 +83,7 @@ export function ChangeOverview({
   onFile,
   onUnavailable,
   workspaceId,
+  workspaceSnapshotId,
   aiSettingsOpen,
 }: {
   catalog: ReturnType<typeof useReviewCatalog>;
@@ -93,6 +95,7 @@ export function ChangeOverview({
   cache: FileAnalysisCache;
   visible: boolean;
   workspaceId: string | null;
+  workspaceSnapshotId: string | null;
   aiSettingsOpen: boolean;
   onFile: (entry: Entry) => void;
   onUnavailable: (repo: RepositorySnapshot) => void;
@@ -150,7 +153,7 @@ export function ChangeOverview({
   function choose(next: Scope) {
     setScope(next);
     setPage(0);
-    setMode(next.directory ? "read" : "areas");
+    if (mode !== "review") setMode(next.directory ? "read" : "areas");
     if (ai !== "summary") setAi(null);
     if (content.current) content.current.scrollTop = 0;
     scroll.current = 0;
@@ -293,7 +296,7 @@ export function ChangeOverview({
     [matches, checked],
   );
   useEffect(() => {
-    if (!visible || aiSettingsOpen || hasSidebar || mode === "areas") return;
+    if (!visible || aiSettingsOpen || hasSidebar || mode === "areas" || mode === "review") return;
     function navigate(event: KeyboardEvent) {
       if (
         event.defaultPrevented ||
@@ -531,17 +534,25 @@ export function ChangeOverview({
           >
             <div className="overview-tools">
               <div className="reading-switch">
-                {(["areas", "read", "files"] as const).map((value) => (
+                {(["areas", "read", "files", "review"] as const).map((value) => (
                   <button
                     key={value}
                     aria-pressed={mode === value}
                     onClick={() => {
+                      if (content.current) content.current.scrollTop = 0;
                       setMode(value);
                       setPage(0);
                       setAi(null);
                     }}
                   >
-                    {{ areas: "影响范围", read: "连续阅读", files: "文件索引" }[value]}
+                    {
+                      {
+                        areas: "影响范围",
+                        read: "连续阅读",
+                        files: "文件索引",
+                        review: "本地复核",
+                      }[value]
+                    }
                   </button>
                 ))}
               </div>
@@ -576,6 +587,7 @@ export function ChangeOverview({
                 </code>
               )}
               <button
+                hidden={mode === "review"}
                 disabled={!matches.length}
                 aria-expanded={ai === "summary"}
                 onClick={(event) =>
@@ -585,7 +597,23 @@ export function ChangeOverview({
                 AI 综述
               </button>
             </div>
-            {shown.length === 0 ? (
+            <LocalReview
+              key={JSON.stringify([
+                workspaceSnapshotId,
+                repositories.map((repo) => [repo.repositoryId, repo.manifest?.id]),
+              ])}
+              active={mode === "review" && visible}
+              repositories={repositories}
+              workspaceSnapshotId={workspaceSnapshotId}
+              matches={matches}
+              api={api}
+              cache={cache}
+              onFile={onFile}
+              total={total}
+              catalogSize={entries.length}
+              scope={scopeKey}
+            />
+            {mode === "review" ? null : shown.length === 0 ? (
               <p className="overview-empty">
                 {total
                   ? "当前范围没有匹配的改动"
@@ -671,7 +699,7 @@ export function ChangeOverview({
                 ))}
               </ul>
             )}
-            {resultCount > size && (
+            {mode !== "review" && resultCount > size && (
               <nav aria-label="变更分页" className="overview-pagination">
                 <button
                   disabled={page === 0}

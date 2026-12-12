@@ -90,6 +90,8 @@ const result: FileAnalysis = {
 async function bridge(
   page: Page,
   options: {
+    reviewDelay?: number;
+    staleIndex?: boolean;
     delayFirst?: number;
     delayPreview?: number;
     delayCapture?: number;
@@ -253,6 +255,44 @@ async function bridge(
                 id: options.refreshIdentity ? `frozen-${captures}` : manifest.id,
                 totalFiles: options.delayPage ? 3 : manifest.totalFiles,
                 files: options.count ? manifest.files.slice(0, 200) : manifest.files,
+              };
+            }
+            if (command === "review_page") {
+              const offset = Number(args.offset);
+              if (offset && options.reviewDelay)
+                await new Promise((resolve) => setTimeout(resolve, options.reviewDelay));
+              const first = offset === 0;
+              return {
+                version: 1,
+                snapshotId:
+                  options.staleIndex && calls.filter((c) => c === "review_page").length === 1
+                    ? "old"
+                    : args.id,
+                offset,
+                totalFiles: 2,
+                entries: [
+                  {
+                    fileId: manifest.files[offset].id,
+                    basis: args.id + "-basis-" + offset,
+                    state: first ? "complete" : "metadata",
+                    flagsTruncated: false,
+                    hunks: first
+                      ? [
+                          {
+                            id: "h1",
+                            group: "behavior",
+                            start: 1,
+                            end: 3,
+                            added: 1,
+                            removed: 1,
+                            beforeLine: 2,
+                            afterLine: 2,
+                          },
+                        ]
+                      : [],
+                    flags: first ? [{ rule: "R15", rawIndex: 2, afterLine: 2 }] : [],
+                  },
+                ],
               };
             }
             if (command === "list_change_catalog") return manifest;
@@ -1454,3 +1494,57 @@ for (const theme of ["light", "dark"] as const)
       ".cm-lineNumbers",
     ]);
   });
+
+test("local review pages are source-free until expanded and decisions bind to the snapshot", async ({
+  page,
+}) => {
+  await bridge(page, { refreshIdentity: true });
+  await startComparison(page);
+  const open = page.getByRole("button", { name: "本地复核", exact: true });
+  await open.click();
+  const panel = page.getByRole("region", { name: "本地复核" });
+  await expect(panel).toContainText("全局索引 2/2");
+  const calls = () =>
+    page.evaluate(
+      () => (window as unknown as { __DIFFKIN_TEST_CALLS__: string[] }).__DIFFKIN_TEST_CALLS__,
+    );
+  expect(await calls()).not.toContain("request_file");
+  await expect(panel).toContainText("仅元数据 1");
+  await panel.getByRole("button", { name: "查看差异" }).click();
+  await expect(panel.locator("[data-evidence]")).toContainText("return balance >= amount");
+  await panel.getByLabel(/复核决定 R15/).selectOption("issue");
+  await panel.getByRole("button", { name: "结论" }).click();
+  await expect(panel).toContainText("确认有问题 1");
+  await expect(panel).toContainText("src/withdraw.ts");
+  await panel.getByRole("button", { name: "差异分组" }).click();
+  await panel.getByLabel("差异分组").selectOption("behavior");
+  await expect(panel.locator(".review-item")).toHaveCount(1);
+  await expect(panel.locator(".review-item")).toContainText("行为改动");
+  await page.screenshot({ path: "test-results/local-review.png" });
+  expect(await calls()).not.toContain("overview_run");
+  await page.getByRole("button", { name: "刷新比较", exact: true }).click();
+  await open.click();
+  await expect(panel.getByLabel(/复核决定 R15/)).toHaveValue("open");
+});
+
+test("local review rejects stale pages and resumes after cancellation without losing completed work", async ({
+  page,
+}) => {
+  await bridge(page, { reviewDelay: 600, staleIndex: true });
+  await startComparison(page);
+  await page.getByRole("button", { name: "本地复核", exact: true }).click();
+  const panel = page.getByRole("region", { name: "本地复核" });
+  await expect(panel).toContainText("索引与当前快照不一致");
+  await panel.getByRole("button", { name: "重试未完成的索引" }).click();
+  await expect(panel).toContainText("全局索引 1/2");
+  await panel.getByRole("button", { name: "暂停分析" }).click();
+  await page.waitForTimeout(700);
+  await expect(panel).toContainText("全局索引 1/2");
+  await panel.getByRole("button", { name: "继续分析" }).click();
+  await expect(panel).toContainText("全局索引 2/2");
+  const calls = await page.evaluate(
+    () => (window as unknown as { __DIFFKIN_TEST_CALLS__: string[] }).__DIFFKIN_TEST_CALLS__,
+  );
+  expect(calls).toContain("cancel_job");
+  expect(calls.filter((command) => command === "review_page")).toHaveLength(4);
+});

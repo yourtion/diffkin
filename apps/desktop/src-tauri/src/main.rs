@@ -81,6 +81,33 @@ fn list_change_catalog(
 }
 
 #[tauri::command]
+async fn review_page(
+    id: String,
+    offset: u32,
+    job_id: String,
+    state: State<'_, Shared>,
+) -> Result<diffkin_domain::ReviewPage, RepositoryError> {
+    use diffkin_application::review;
+    let runtime = state.inner().clone();
+    let snapshot = runtime.snapshot(&id)?;
+    let token = runtime.begin(&job_id)?;
+    let worker = runtime.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit(&worker.analysis_gate, &token)?;
+        review::page(
+            snapshot.manifest(offset as usize, review::PAGE_SIZE),
+            offset,
+            |file_id| snapshot.read_file(file_id),
+            &token,
+        )
+    })
+    .await
+    .map_err(internal);
+    runtime.finish(&job_id);
+    result?
+}
+
+#[tauri::command]
 async fn preview_file(
     id: String,
     file_id: String,
@@ -153,9 +180,11 @@ fn main() {
             settings_commands::preferences_save,
             navigation_commands::pick_repository_directory,
             navigation_commands::list_repository_refs,
+            navigation_commands::branch_range,
             open_comparison,
             list_changes,
             list_change_catalog,
+            review_page,
             preview_file,
             request_file,
             explanation_commands::explanation_prepare,

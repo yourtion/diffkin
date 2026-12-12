@@ -9,6 +9,8 @@ pub use navigation::*;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+pub mod review;
+pub use review::*;
 pub mod repository;
 pub mod structure;
 pub mod validation;

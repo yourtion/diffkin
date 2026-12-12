@@ -1,6 +1,7 @@
 pub mod navigation;
 pub mod preferences;
 pub mod repository;
+pub mod review;
 pub mod workspace;
 pub use diffkin_analysis::analyze as analyze_text;
 pub use diffkin_analysis::compare as compare_text;

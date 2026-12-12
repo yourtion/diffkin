@@ -1,0 +1,60 @@
+.local-review {
+  font-size: var(--fs-md);
+}
+.scan-progress,
+.review-tabs,
+.review-item > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.scan-progress,
+.review-tabs {
+  margin: 12px 0;
+}
+.scan-progress progress {
+  max-width: 140px;
+  height: 8px;
+  accent-color: var(--accent);
+}
+.scan-progress span,
+.review-coverage,
+.review-item span,
+.review-item code {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.local-review button,
+.local-review select {
+  padding: 4px 8px;
+}
+.review-item {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.review-item > div + div {
+  margin-top: 7px;
+}
+.review-item span {
+  overflow-wrap: anywhere;
+}
+.review-item select,
+.review-tabs select {
+  margin-left: auto;
+}
+.review-conclusion {
+  padding: 12px 16px;
+  background: var(--panel);
+  border-left: 3px solid var(--accent);
+}
+.review-conclusion h4 {
+  margin: 0;
+}
+.review-item .reading-excerpt {
+  margin: 8px 0 0;
+}
+.review-item code[data-evidence] {
+  box-shadow: inset 3px 0 var(--accent);
+  font-weight: 600;
+}

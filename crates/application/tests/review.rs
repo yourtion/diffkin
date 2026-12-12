@@ -1,0 +1,204 @@
+use diffkin_application::review;
+use diffkin_domain::*;
+use std::sync::atomic::AtomicBool;
+
+fn file(path: &str, before: &str, after: &str) -> FrozenFile {
+    FrozenFile {
+        summary: FileSummary {
+            id: "file".into(),
+            path: path.into(),
+            old_path: None,
+            status: FileStatus::Modified,
+            old_mode: None,
+            new_mode: None,
+            before_id: Some("old".into()),
+            after_id: Some("new".into()),
+            notices: vec![],
+        },
+        before: Some(before.into()),
+        after: Some(after.into()),
+        before_truncated: false,
+        after_truncated: false,
+    }
+}
+fn manifest(file: &FrozenFile) -> ComparisonManifest {
+    ComparisonManifest {
+        id: "snapshot".into(),
+        repository: "private-path".into(),
+        mode: CompareMode::Commits,
+        base_label: "base".into(),
+        head_label: "head".into(),
+        files: vec![file.summary.clone()],
+        total_files: 1,
+        warnings: vec![],
+    }
+}
+fn index(file: FrozenFile) -> ReviewIndexEntry {
+    review::page(
+        manifest(&file),
+        0,
+        |_| Ok(file.clone()),
+        &AtomicBool::new(false),
+    )
+    .unwrap()
+    .entries
+    .remove(0)
+}
+#[test]
+fn local_rules_only_report_current_evidence() {
+    use ReviewRule::*;
+    for (path, after, expected) in [
+        (
+            "src/a.ts",
+            "// @ts-ignore\nconst x=value as any;\n",
+            vec![R01, R01],
+        ),
+        ("a.rs", "#[allow(dead_code)]\nfn run() {}\n", vec![R01]),
+        ("a.py", "except: pass\n", vec![R04]),
+        ("a.py", "except ValueError:\n    pass\n", vec![R04]),
+        ("a.ts", "try {} catch {\n}\n", vec![R04]),
+        ("app.ts", "try { run() } catch (error) {}\n", vec![R04]),
+        ("tests/a.test.ts", "it.skip('case',fn);\n", vec![R05]),
+        ("lib.rs", "#[ignore]\nfn test_slow() {}\n", vec![R05]),
+        ("a.snap", "updated\n", vec![R08]),
+        ("package.json", r#"{"dependencies":{"a":"^2"}}"#, vec![R11]),
+        (
+            "Cargo.toml",
+            "[workspace.dependencies]\nserde = \"1\"\n",
+            vec![R11],
+        ),
+        (".github/workflows/ci.yml", "name: Build\n", vec![R12]),
+        ("a.go", "// TODO: review\n", vec![R15]),
+        (
+            "src/a.ts",
+            "queue.skip(); test.only('not test code');\n",
+            vec![],
+        ),
+        ("src/a.rs", "let x=Some(2).expect(\"value\");\n", vec![]),
+        ("docs/a.md", "catch {} it.skip() @ts-ignore\n", vec![]),
+        (
+            "app.ts",
+            "// catch {}\ntry {} catch { report(); }\n",
+            vec![],
+        ),
+    ] {
+        let mut input = file(path, "", after);
+        input.before = None;
+        input.summary.before_id = None;
+        let indexed = index(input);
+        assert_eq!(
+            indexed.flags.iter().map(|f| f.rule).collect::<Vec<_>>(),
+            expected,
+            "{path}"
+        );
+    }
+    let deps = index(file(
+        "package.json",
+        r#"{"version":"1","dependencies":{"a":"1","b":"2"}}"#,
+        r#"{"dependencies":{"b":"2","a":"1"},"version":"2"}"#,
+    ));
+    assert!(deps.flags.is_empty());
+    let removed = index(file("x.ts", "// TODO\n// @ts-ignore\n", ""));
+    assert!(removed.flags.is_empty());
+}
+
+#[test]
+fn coverage_is_exact_and_summary_contains_no_source() {
+    let f = file(
+        "src/a.ts",
+        "let a=1;\nkeep();\nrun();\n",
+        "let a=2;\nkeep();\n// FIXME private-text\n",
+    );
+    let data = diffkin_application::analyze_file(f.clone(), &AtomicBool::new(false))
+        .unwrap()
+        .analysis
+        .unwrap();
+    let result = index(f.clone());
+    assert_eq!(result.hunks.len(), 2);
+    let ids: Vec<_> = result.hunks.iter().flat_map(|h| h.start..h.end).collect();
+    let edits: Vec<_> = data
+        .raw
+        .lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, l)| (l.kind != LineKind::Equal).then_some(i as u32))
+        .collect();
+    assert_eq!(ids, edits);
+    assert_eq!(result.flags[0].after_line, Some(3));
+    assert_eq!(result.flags[0].raw_index, edits.last().copied());
+    assert!(!serde_json::to_string(&result)
+        .unwrap()
+        .contains("private-text"));
+    assert_eq!(result.hunks[0].id, index(f.clone()).hunks[0].id);
+    let mut different = manifest(&f);
+    different.id = "other".into();
+    let other = review::page(different, 0, |_| Ok(f.clone()), &AtomicBool::new(false)).unwrap();
+    assert_ne!(result.hunks[0].id, other.entries[0].hunks[0].id);
+}
+
+#[test]
+fn format_requires_proof_and_non_text_states_are_explicit() {
+    use ReviewGroup::*;
+    for (path, before, after, group) in [
+        ("a.ts", "const n=1;", "const n = 1;\n", Format),
+        ("a.ts", "const n=1;", "const n = 2;\n", Behavior),
+        ("src/a.test.ts", "", "it('test',fn);", Test),
+        (
+            "out.ts",
+            "",
+            "// Generated by compiler. Do not edit.\n",
+            Generated,
+        ),
+        ("readme.md", "", "new text", Unassigned),
+        ("Cargo.toml", "", "[package]\n", Config),
+    ] {
+        assert_eq!(index(file(path, before, after)).hunks[0].group, group);
+    }
+    let mut f = file("a.snap", "same", "same");
+    f.summary.status = FileStatus::Renamed;
+    assert_eq!(index(f.clone()).state, IndexState::NoTextChange);
+    f.before_truncated = true;
+    assert_eq!(index(f.clone()).state, IndexState::Partial);
+    f.before_truncated = false;
+    f.after = None;
+    let metadata = index(f);
+    assert_eq!(metadata.state, IndexState::Metadata);
+    assert_eq!(metadata.flags[0].rule, ReviewRule::R08);
+    assert!(metadata.hunks.is_empty());
+    let clipped = index(file("notes.txt", "", "TODO\n".repeat(140).as_str()));
+    assert!(clipped.flags_truncated);
+    assert_eq!(clipped.flags.len(), 128);
+}
+
+#[test]
+fn a_failed_read_is_distinct_from_cancellation_or_stale_evidence() {
+    let f = file("x.ts", "", "x");
+    let cancel = AtomicBool::new(false);
+    let failed = review::page(
+        manifest(&f),
+        0,
+        |_| {
+            Err(RepositoryError::IoFailure {
+                message: "private".into(),
+            })
+        },
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(failed.entries[0].state, IndexState::Failed);
+    let mut stale = f.clone();
+    stale.summary.after_id = None;
+    assert!(matches!(
+        review::page(manifest(&f), 0, |_| Ok(stale.clone()), &cancel),
+        Err(RepositoryError::Stale { .. })
+    ));
+    assert!(matches!(
+        review::page(
+            manifest(&f),
+            0,
+            |_| panic!("must not read"),
+            &AtomicBool::new(true)
+        ),
+        Err(RepositoryError::Cancelled { .. })
+    ));
+}

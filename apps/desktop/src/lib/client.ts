@@ -4,6 +4,7 @@ import type {
   ComparisonSpec,
   FileAnalysis,
   FrozenFile,
+  ReviewPage,
 } from "@diffkin/protocol";
 
 // The opt-in native benchmark observes this boundary without replacing Tauri internals.
@@ -25,6 +26,7 @@ async function invoke<T>(command: string, args: Record<string, unknown>): Promis
 export interface DiffkinClient {
   open(spec: ComparisonSpec, jobId: string): Promise<ComparisonManifest>;
   page(id: string, offset: number): Promise<ComparisonManifest>;
+  reviewPage(id: string, offset: number, jobId: string): Promise<ReviewPage>;
   catalog(id: string): Promise<ComparisonManifest>;
   preview(id: string, fileId: string): Promise<FrozenFile>;
   file(id: string, fileId: string, jobId: string): Promise<FileAnalysis>;
@@ -35,6 +37,7 @@ export const desktopAvailable = isTauri();
 export const client: DiffkinClient = {
   open: (spec, jobId) => invoke("open_comparison", { spec, jobId }),
   page: (id, offset) => invoke("list_changes", { id, offset, limit: 200 }),
+  reviewPage: (id, offset, jobId) => invoke("review_page", { id, offset, jobId }),
   catalog: (id) => invoke("list_change_catalog", { id }),
   preview: (id, fileId) => invoke("preview_file", { id, fileId }),
   file: (id, fileId, jobId) => invoke("request_file", { id, fileId, jobId }),

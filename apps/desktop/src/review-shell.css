@@ -567,3 +567,21 @@
     padding: 16px 22px;
   }
 }
+
+.branch-preview {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.branch-preview button {
+  color: var(--text);
+  padding: 4px 8px;
+}
+.branch-preview [role="alert"] {
+  color: var(--danger);
+}
