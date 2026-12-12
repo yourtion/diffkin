@@ -190,9 +190,9 @@ fn dependency_change(file: &FrozenFile) -> bool {
                 }))
 }
 
-static SUPPRESS_JS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?://|/\*)\s*(?:@ts-ignore|eslint-disable)\b|\bas\s+any\b").unwrap()
-});
+static SUPPRESS_JS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?://|/\*)\s*(?:@ts-ignore|eslint-disable)\b").unwrap());
+static CAST_ANY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bas\s+any\b").unwrap());
 static SUPPRESS_RS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*#!?\[\s*allow\s*\(").unwrap());
 static SUPPRESS_PY: LazyLock<Regex> =
@@ -204,6 +204,9 @@ static EXCEPT: LazyLock<Regex> =
 static SKIP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b(?:(?:it|test|describe|suite)\.(?:skip|only)|xit|xdescribe)\s*\(").unwrap()
 });
+static IGNORE_JVM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^@Ignore\b").unwrap());
+static SKIP_PY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^@pytest\.mark\.skip(?:if)?\b").unwrap());
 static MARKER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:TODO|FIXME|XXX)\b").unwrap());
 
 pub(super) fn scan(
@@ -232,7 +235,7 @@ pub(super) fn scan(
         let text = line.text.trim();
         let position = line.new_line.map(|n| (index as u32, n));
         let comment = text.starts_with("//") || text.starts_with("/*") || text.starts_with('*');
-        if js && SUPPRESS_JS.is_match(text)
+        if js && (SUPPRESS_JS.is_match(text) || !text.starts_with("//") && CAST_ANY.is_match(text))
             || ext == "rs" && SUPPRESS_RS.is_match(text)
             || ext == "py" && SUPPRESS_PY.is_match(text)
         {
@@ -264,8 +267,8 @@ pub(super) fn scan(
         if !comment
             && (js && is_test && SKIP.is_match(text)
                 || ext == "rs" && (text == "#[ignore]" || text.starts_with("#[ignore ="))
-                || is_test && matches!(ext, "java" | "kt") && text.starts_with("@Ignore")
-                || is_test && ext == "py" && text.starts_with("@pytest.mark.skip"))
+                || is_test && matches!(ext, "java" | "kt") && IGNORE_JVM.is_match(text)
+                || is_test && ext == "py" && SKIP_PY.is_match(text))
         {
             flag(entry, ReviewRule::R05, position);
         }

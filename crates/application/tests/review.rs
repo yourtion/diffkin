@@ -2,6 +2,9 @@ use diffkin_application::review;
 use diffkin_domain::*;
 use std::sync::atomic::AtomicBool;
 
+#[path = "review/labeled.rs"]
+mod labeled;
+
 fn file(path: &str, before: &str, after: &str) -> FrozenFile {
     FrozenFile {
         summary: FileSummary {

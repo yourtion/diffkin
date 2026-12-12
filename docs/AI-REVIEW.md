@@ -662,6 +662,16 @@ cargo run -p diffkin-cli -- --repo . --mode commits --base 240b881 --head e2b501
 
 `apps/desktop/tests/real-capture.spec.ts` 可读取第一条命令的 JSON，并接受可选的 `review` 字段承载第二条命令的结果。把合并后的临时文件路径传给 `DIFFKIN_ACCEPTANCE_JSON` 运行 `pnpm test:ui`，可检查索引进度、清单、差异定位和逐文件审查。此测试使用真实 CLI 结果模拟桌面 IPC。
 
+### 本地规则回归样本
+
+[32 组改动前后样本](../crates/application/tests/review/labeled.rs)覆盖首批七条规则。每组通过冻结差异生成索引，按规则和修改后行号逐条匹配，文件级证据使用 `None`。重复命中计为误报，位置错配同时计一次误报和一次漏报。
+
+```sh
+cargo test -p diffkin-application --test review labeled -- --nocapture
+```
+
+2026-12-13 首次运行命中 21 条预期，另有 3 条误报，漏报 0 条。R01 将整行 `//` 注释里的 `as any` 当成类型转换，R05 将 `@IgnoreCase` 和 `@pytest.mark.skippable` 当成跳过测试。修正后命中 21 条，误报与漏报均为 0。样本为开发时构造，不能据此判断是否达到人工标注误报率 ≤ 30% 的目标。规则仍按行匹配，字符串和行尾注释等场景可能误报。
+
 ## 16. 首版决策
 
 意图仅支持手写和主动粘贴。自测和复核默认不阻塞操作，不读取仓库策略。分享默认排除测验结果。规则只在 Rust 实现。
