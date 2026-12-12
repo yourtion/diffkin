@@ -1,0 +1,191 @@
+// Live acceptance only. Never include config, DOM text, model output or errors in the report.
+(async () => {
+  if (window.__diffkinBenchmarkRunning) return;
+  window.__diffkinBenchmarkRunning = true;
+  const control = (action, report) =>
+    window.__TAURI_INTERNALS__.invoke("benchmark_control", { action, report });
+  const report = { complete: false, stage: "start", citations: 0, questions: 0 };
+  const stage = async (name) => {
+    report.stage = name;
+    await control("report", report);
+  };
+  const delay = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
+  const find = (selector, root = document) => root.querySelector(selector);
+  const button = (name, root = document) =>
+    [...root.querySelectorAll("button")].find(
+      (b) => (b.getAttribute("aria-label") ?? b.textContent.trim()) === name && !b.disabled,
+    );
+  function check(ok) {
+    if (!ok) throw new Error("Check failed");
+  }
+  async function wait(read, timeout = 15000) {
+    const start = performance.now();
+    while (!read()) {
+      check(performance.now() - start < timeout);
+      await delay();
+    }
+    return read();
+  }
+  async function click(name, root) {
+    const b = await wait(() => button(name, root));
+    b.click();
+    await delay();
+  }
+  async function change(field, value) {
+    Object.getOwnPropertyDescriptor(field.constructor.prototype, "value").set.call(field, value);
+    field.dispatchEvent(
+      new Event(field.tagName === "SELECT" ? "change" : "input", { bubbles: true }),
+    );
+    await delay();
+    check(field.value === value);
+  }
+  async function answer(quiz, retry) {
+    for (let n = 1; n <= 8; n++) {
+      const choices = quiz.querySelectorAll('input[type="radio"]');
+      check(choices.length > 1);
+      choices[retry ? 0 : choices.length - 1].click();
+      await delay();
+      if (button("交卷评分", quiz)) {
+        await click("交卷评分", quiz);
+        await wait(() => find(".quiz-results", quiz));
+        return n;
+      }
+      await click("下一题", quiz);
+    }
+    throw new Error("Too many questions");
+  }
+  try {
+    const { spec, baseUrl, model } = await control("config");
+    check(new URL(baseUrl).protocol === "https:" && !!model);
+    await stage("comparison");
+    await click("开始审查");
+    await wait(() => find('[aria-label="Git 仓库路径"]'));
+    await delay(900);
+    for (const [label, value] of [
+      ["Git 仓库路径", spec.repository],
+      ["比较模式", "commits"],
+      ["基准（修改前）", spec.base],
+      ["目标（修改后）", spec.head],
+    ])
+      await change(find(`[aria-label="${label}"]`), value);
+    await click("开始比较");
+    await stage("index");
+    await click("本地复核");
+    await wait(() => find(".review-coverage")?.textContent.includes("已分析 2"));
+    const decision = await wait(() => find('[aria-label^="复核决定 R15 "]'));
+    await change(decision, "issue");
+    await stage("connection");
+    await click("AI 速览");
+    const brief = await wait(() => find(".review-brief"));
+    await change(find(".brief-settings select", brief), "openai");
+    find(".request-api-settings:not([open]) summary", brief)?.click();
+    const [url, id, password] = brief.querySelectorAll(".api-fields input");
+    await change(url, baseUrl);
+    await change(id, model);
+    check(password.type === "password");
+    const key = await control("live-key");
+    await change(password, key);
+    await change(find(".brief-settings textarea", brief), "请复核分享时的脱敏边界，引用修改行。");
+    await stage("brief-preview");
+    await click("准备发送预览", brief);
+    await wait(() => button("确认发送 1 批", brief));
+    const batch = find(".brief-preview details:nth-of-type(2)", brief);
+    find("summary", batch).click();
+    const source = find("pre", batch).textContent;
+    check(
+      batch.open &&
+        source.includes("ReviewShare.tsx") &&
+        source.includes("LocalReview.tsx") &&
+        source.includes("includePaths") &&
+        !source.includes(key),
+    );
+    check(url.value === baseUrl && id.value === model && password.value === key);
+    await stage("brief-send");
+    await click("确认发送 1 批", brief);
+    await wait(
+      () => brief.textContent.includes("已完成 1/1 批") || find('[role="alert"]', brief),
+      130000,
+    );
+    check(brief.textContent.includes("已完成 1/1 批"));
+    await stage("citations");
+    for (const article of brief.querySelectorAll("article.review-item")) {
+      const ref = find("button", article);
+      const [, side, line] = ref.textContent.match(/(改前|改后) L(\d+)$/);
+      ref.click();
+      const code = await wait(() => find("[data-evidence]", article));
+      check(find(side === "改前" ? ".old-line" : ".new-line", code).textContent === line);
+      report.citations++;
+    }
+    check(report.citations > 0);
+    await stage("quiz-preview");
+    await click("跨文件自测");
+    await click("准备自测预览");
+    const quiz = await wait(() => find('.explanation-panel[aria-label="跨文件自测"]'));
+    await wait(() => button("生成测验", quiz));
+    const preview = find(".explanation-preview", quiz);
+    find("summary", preview).click();
+    check(
+      preview.open &&
+        preview.textContent.includes("ReviewShare.tsx") &&
+        preview.textContent.includes("LocalReview.tsx") &&
+        !preview.textContent.includes(key),
+    );
+    const fields = quiz.querySelectorAll(".api-fields input");
+    check(fields[0].value === baseUrl && fields[1].value === model && fields[2].value === key);
+    await stage("quiz-send");
+    await click("生成测验", quiz);
+    // Eight questions allow up to 120 + 8 × 20 seconds in the backend.
+    await wait(() => find('.quiz-sheet, [role="alert"]', quiz), 290000);
+    check(find(".quiz-sheet", quiz));
+    await stage("score");
+    const count = await answer(quiz, false);
+    report.questions = count;
+    check(count >= 2 && quiz.textContent.includes(`答对 0 / ${count} 题`));
+    for (const article of quiz.querySelectorAll(".quiz-results article")) {
+      find("summary", article).click();
+      check(find("details[open] pre", article).textContent.length > 0);
+    }
+    await click("题目有误", quiz);
+    await click("只看错题和不确定", quiz);
+    check(
+      quiz.querySelectorAll("article").length === count - 1 &&
+        quiz.textContent.includes(`不确定 ${count - 1} · 争议 1`),
+    );
+    await stage("retry");
+    await click("重答这套题", quiz);
+    check((await answer(quiz, true)) === count);
+    check(quiz.textContent.includes("不确定 0 · 争议 1"));
+    await stage("share");
+    await click("结论");
+    check(find(".review-conclusion").textContent.includes("不确定 0 · 争议 1"));
+    const share = find(".review-share");
+    find("summary", share).click();
+    find("details summary", share).click();
+    const md = find('[aria-label="Markdown 预览"]', share);
+    const json = find('[aria-label="JSON 预览"]', share);
+    const data = JSON.parse(json.textContent).comprehension;
+    check(
+      data.files === 2 &&
+        data.validation === "unlinked" &&
+        data.issues.some((i) => i.rule === "R15"),
+    );
+    const safe = (text) =>
+      !text.includes(key) && !/\.tsx|includePaths|脱敏边界|答对|争议|quiz|score/i.test(text);
+    check(safe(md.textContent) && safe(json.textContent) && md.textContent.includes("R15"));
+    find('input[type="checkbox"]', share).click();
+    await delay();
+    check(md.textContent.includes("ReviewShare.tsx") && safe(json.textContent));
+    check(!JSON.stringify(localStorage).includes(key));
+    report.complete = true;
+    report.stage = "done";
+  } catch {
+    const alert = find('[role="alert"]')?.textContent ?? "";
+    report.http = alert.match(/HTTP (\d{3})/)?.[1] ?? null;
+    report.error = ["超时", "连接", "无效", "解析", "格式", "引用", "证据", "题目", "JSON"].filter(
+      (s) => alert.includes(s),
+    );
+  } finally {
+    await control("report", report);
+    await control("exit");
+  }
+})();

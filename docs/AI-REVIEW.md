@@ -647,6 +647,8 @@ interface ComprehensionRecord {
 
 分享时仅提取覆盖计数、复核进度和用户确认的问题位置。Markdown 可选相对路径，JSON 的 `comprehension` 使用文件编号。两者均排除测验结果和自由文本。用 `apps/desktop/tests/review.spec.ts` 检查选择、重答、争议、未评分与导出边界。
 
+[原生桌面验收](acceptance/native-review.md)记录了从固定提交比较、真实模型请求到自测和脱敏预览的完整操作与复现步骤。
+
 ### 开发分支的本地复核验收
 
 在仓库根目录运行以下命令。两次比较均有差异，预期退出码为 1。第一条包含源码，第二条只输出相对路径、固定提交、文件依据和索引摘要。

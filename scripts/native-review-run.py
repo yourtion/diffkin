@@ -1,0 +1,100 @@
+"""Opt-in native UI acceptance. Sends two fixed source diffs to a real HTTPS model."""
+
+import argparse
+import getpass
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSIONS = (
+    ('744c28e82c8718c4bc6b47ceb92d322bc77c3944', ['LocalReview.tsx']),
+    ('9599d19b77ecd7b6c6e161811d5f7656a3df0b7c', ['LocalReview.tsx', 'ReviewShare.tsx']),
+)
+
+
+def fixture(repo):
+    def git(*args):
+        return subprocess.check_output(['git', '-C', repo, *args], text=True).strip()
+
+    git('init', '-q')
+    commits = []
+    for rev, paths in VERSIONS:
+        for path in paths:
+            data = subprocess.check_output(
+                ['git', 'show', f'{rev}:apps/desktop/src/components/{path}'], cwd=ROOT
+            )
+            if path == 'ReviewShare.tsx':
+                data += b'// TODO: verify export privacy\n'
+            (repo / path).write_bytes(data)
+        git('add', *paths)
+        git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+            '-c', 'commit.gpgSign=false', 'commit', '-qm', rev)
+        commits.append(git('rev-parse', 'HEAD'))
+    return dict(repository=str(repo), mode='commits', base=commits[0], head=commits[1])
+
+
+def observe(process, output):
+    start = changed = time.monotonic()
+    last = None
+    while True:
+        exited = process.poll() is not None
+        try:
+            current = json.loads(output.read_text())
+        except (FileNotFoundError, ValueError):
+            current = None
+        if current and last != current:
+            last = current
+            changed = time.monotonic()
+            print(f'{changed - start:.1f}s', json.dumps(last, ensure_ascii=False), flush=True)
+        if exited:
+            return process.returncode == 0 and bool(last and last.get('complete'))
+        limit = {'brief-send': 150, 'quiz-send': 310}.get((last or {}).get('stage'), 45)
+        if time.monotonic() - changed > limit:
+            raise SystemExit('No progress in native UI. Check the last stage and window visibility.')
+        time.sleep(0.25)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('base_url')
+    parser.add_argument('model')
+    args = parser.parse_args()
+    url = urlsplit(args.base_url)
+    if url.scheme != 'https' or not url.hostname or url.username is not None or url.query or url.fragment:
+        parser.error('Use an HTTPS API base URL without credentials, query or fragment.')
+    binary = ROOT / 'target/debug/diffkin-desktop'
+    with tempfile.TemporaryDirectory(prefix='diffkin-review-') as tmp:
+        repo = Path(tmp).resolve()
+        config = dict(spec=fixture(repo), baseUrl=args.base_url, model=args.model)
+        output = repo / 'result.json'
+        env = dict(os.environ, DIFFKIN_LIVE_REVIEW='1', DIFFKIN_BENCH_CONFIG=json.dumps(config),
+                   DIFFKIN_BENCH_OUTPUT=str(output))
+        key = getpass.getpass('API key: ').encode() if sys.stdin.isatty() else sys.stdin.buffer.read(4097)
+        key = key.rstrip(b'\r\n')
+        if not key or len(key) > 4096 or any(c < 33 or c > 126 for c in key):
+            parser.error('Invalid API key input.')
+        with subprocess.Popen([binary], env=env, stdin=subprocess.PIPE,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+            try:
+                process.stdin.write(key)
+                process.stdin.close()
+                del key
+                return 0 if observe(process, output) else 1
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

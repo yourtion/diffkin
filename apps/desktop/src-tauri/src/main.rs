@@ -169,7 +169,12 @@ fn main() {
             if payload.event() == tauri::webview::PageLoadEvent::Finished
                 && std::env::var_os("DIFFKIN_BENCH_CONFIG").is_some()
             {
-                let _ = window.eval(include_str!("../../../../scripts/native-benchmark.js"));
+                let driver = if std::env::var_os("DIFFKIN_LIVE_REVIEW").is_some() {
+                    include_str!("../../../../scripts/native-review.js")
+                } else {
+                    include_str!("../../../../scripts/native-benchmark.js")
+                };
+                let _ = window.eval(driver);
             }
             let _ = (window, payload);
         })

@@ -16,6 +16,20 @@ pub async fn benchmark_control(
     let config = std::env::var("DIFFKIN_BENCH_CONFIG").map_err(|e| e.to_string())?;
     match action.as_str() {
         "config" => serde_json::from_str(&config).map_err(|e| e.to_string()),
+        // Keep live credentials out of the benchmark config, process arguments and reports.
+        "live-key" if std::env::var_os("DIFFKIN_LIVE_REVIEW").is_some() => {
+            use std::io::Read;
+            let mut key = String::new();
+            std::io::stdin()
+                .take(4097)
+                .read_to_string(&mut key)
+                .map_err(|_| "Unable to read test credential")?;
+            let key = key.trim_end_matches(['\r', '\n']);
+            if key.is_empty() || key.len() > 4096 || key.chars().any(char::is_whitespace) {
+                return Err("Invalid test credential".into());
+            }
+            Ok(Value::String(key.to_owned()))
+        }
         "reset" => {
             state.clear_benchmark_cache();
             Ok(Value::Null)
