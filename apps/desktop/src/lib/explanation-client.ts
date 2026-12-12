@@ -1,5 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  BriefOptions,
+  BriefPreview,
+  BriefRequest,
+  BriefAnswer,
   ExplanationRequest,
   OverviewContext,
   OverviewAnswer,
@@ -12,6 +16,10 @@ import type {
 } from "@diffkin/protocol";
 
 export const explanationClient = {
+  briefPrepare: (options: BriefOptions, jobId: string): Promise<BriefPreview> =>
+    invoke("brief_prepare", { options, jobId }),
+  briefRun: (request: BriefRequest, jobId: string): Promise<BriefAnswer> =>
+    invoke("brief_run", { request, jobId }),
   prepare: (
     comparisonId: string,
     fileId: string,

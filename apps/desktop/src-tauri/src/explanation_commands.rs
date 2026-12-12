@@ -17,6 +17,7 @@ pub struct Explanations {
     next: AtomicU64,
     previews: Mutex<VecDeque<PreparedExplanation>>,
     quizzes: Mutex<VecDeque<PreparedQuiz>>,
+    brief: Mutex<Option<Arc<diffkin_explanation::brief::PreparedBrief>>>,
     gate: Arc<Mutex<()>>,
 }
 
@@ -160,6 +161,69 @@ pub async fn overview_run(
         move |token| {
             diffkin_explanation::overview(&connection, &model, &prompt_template, context, token)
         },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn brief_prepare(
+    options: diffkin_domain::BriefOptions,
+    job_id: String,
+    state: State<'_, Shared>,
+    explanations: State<'_, Explanations>,
+) -> Result<diffkin_domain::BriefPreview, RepositoryError> {
+    let runtime = state.inner().clone();
+    let worker = runtime.clone();
+    let token = runtime.begin(&job_id)?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        diffkin_explanation::brief::prepare(
+            options,
+            |source| {
+                let id = &source.snapshot_id;
+                let file_id = &source.file_id;
+                let snapshot = worker.snapshot(id)?;
+                if let Some(hit) = worker.cached(id, file_id) {
+                    return Ok(hit);
+                }
+                let _permit = crate::permit(&worker.analysis_gate, &token)?;
+                let result =
+                    diffkin_application::analyze_file(snapshot.read_file(file_id)?, &token)?;
+                crate::check_cancel(&token)?;
+                Ok(worker.remember(id.clone(), file_id.clone(), result))
+            },
+            &token,
+        )
+    })
+    .await
+    .map_err(internal);
+    runtime.finish(&job_id);
+    let prepared = result??;
+    let preview = prepared.preview.clone();
+    *explanations.brief.lock().unwrap() = Some(Arc::new(prepared));
+    Ok(preview)
+}
+
+#[tauri::command]
+pub async fn brief_run(
+    request: diffkin_domain::BriefRequest,
+    job_id: String,
+    state: State<'_, Shared>,
+    explanations: State<'_, Explanations>,
+) -> Result<diffkin_domain::BriefAnswer, RepositoryError> {
+    let prepared = explanations
+        .brief
+        .lock()
+        .unwrap()
+        .clone()
+        .filter(|item| item.preview.id == request.prepared_id)
+        .ok_or_else(|| RepositoryError::Stale {
+            message: "速览预览已过期，请重新准备".into(),
+        })?;
+    run_model_job(
+        state.inner(),
+        explanations.gate.clone(),
+        job_id,
+        move |token| diffkin_explanation::brief::run(&prepared, &request, token),
     )
     .await
 }

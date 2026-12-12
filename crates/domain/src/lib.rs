@@ -1,3 +1,5 @@
+pub mod brief;
+pub use brief::*;
 pub mod explanation;
 pub mod quiz;
 pub use quiz::*;

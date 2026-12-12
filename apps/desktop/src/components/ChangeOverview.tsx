@@ -603,6 +603,7 @@ export function ChangeOverview({
                 repositories.map((repo) => [repo.repositoryId, repo.manifest?.id]),
               ])}
               active={mode === "review" && visible}
+              settingsOpen={aiSettingsOpen}
               repositories={repositories}
               workspaceSnapshotId={workspaceSnapshotId}
               matches={matches}

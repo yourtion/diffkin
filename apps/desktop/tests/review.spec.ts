@@ -90,6 +90,7 @@ const result: FileAnalysis = {
 async function bridge(
   page: Page,
   options: {
+    briefDelay?: number;
     reviewDelay?: number;
     staleIndex?: boolean;
     delayFirst?: number;
@@ -255,6 +256,43 @@ async function bridge(
                 id: options.refreshIdentity ? `frozen-${captures}` : manifest.id,
                 totalFiles: options.delayPage ? 3 : manifest.totalFiles,
                 files: options.count ? manifest.files.slice(0, 200) : manifest.files,
+              };
+            }
+            if (command === "brief_prepare") {
+              Object.assign(window, { briefOptions: args.options });
+              return {
+                id: "prepared",
+                system: "只输出结构化结论",
+                fileCount: 2,
+                skipped: 0,
+                blockCount: 2,
+                batches: ["src/withdraw.ts", "src/other.ts"].map((prompt) => ({
+                  prompt,
+                  bytes: prompt.length,
+                  fileCount: 1,
+                  blockCount: 1,
+                })),
+              };
+            }
+            if (command === "brief_run") {
+              const { batch } = args.request as { batch: number };
+              if (options.briefDelay)
+                await new Promise((resolve) => setTimeout(resolve, options.briefDelay));
+              if (batch === 1 && calls.filter((c) => c === "brief_run").length === 2)
+                throw new Error("连接超时");
+              return {
+                points: [
+                  {
+                    kind: "risk",
+                    title: "检查边界",
+                    detail: "等于阈值时行为变化",
+                    file: batch,
+                    block: 1,
+                    side: "after",
+                    line: 2,
+                  },
+                ],
+                rejected: 1,
               };
             }
             if (command === "review_page") {
@@ -1547,4 +1585,67 @@ test("local review rejects stale pages and resumes after cancellation without lo
   );
   expect(calls).toContain("cancel_job");
   expect(calls.filter((command) => command === "review_page")).toHaveLength(4);
+});
+
+async function prepareBrief(page: Page) {
+  await startComparison(page);
+  await page.getByRole("button", { name: "本地复核", exact: true }).click();
+  await page.getByRole("button", { name: "AI 速览", exact: true }).click();
+  const panel = page.getByRole("region", { name: "AI 速览与风险" });
+  await panel.getByLabel("模型名称").fill("synthetic");
+  await panel.getByLabel("API 密钥").fill("local-test-secret");
+  await panel.getByLabel("修改意图").fill("核对阈值");
+  await panel.getByRole("button", { name: "准备发送预览" }).click();
+  await expect(panel).toContainText("已完成 0/2 批");
+  return panel;
+}
+function briefCalls(page: Page) {
+  return page.evaluate(
+    () =>
+      (window as unknown as { __DIFFKIN_TEST_CALLS__: string[] }).__DIFFKIN_TEST_CALLS__.filter(
+        (c) => c === "brief_run",
+      ).length,
+  );
+}
+test("brief previews without credentials and retries only remaining batches", async ({ page }) => {
+  await bridge(page);
+  const panel = await prepareBrief(page);
+  expect(await briefCalls(page)).toBe(0);
+  const options = await page.evaluate(
+    () => (window as unknown as { briefOptions: unknown }).briefOptions,
+  );
+  expect(options).toMatchObject({
+    model: "synthetic",
+    intent: "核对阈值",
+    sources: [{ fileId: "first" }, { fileId: "second" }],
+  });
+  expect(JSON.stringify(options)).not.toContain("local-test-secret");
+  await panel.getByText(/第 1 批 · 1 个文件/).click();
+  await expect(panel.locator("pre:visible")).toHaveText("src/withdraw.ts");
+  await panel.getByRole("button", { name: "确认发送 2 批" }).click();
+  await expect(panel.getByRole("alert")).toContainText("连接超时");
+  await expect(panel).toContainText("已过滤 1 条");
+  await panel.getByRole("button", { name: /withdraw.ts · 改后 L2/ }).click();
+  await expect(panel.locator("[data-evidence]")).toContainText("return balance >= amount");
+  await panel.getByRole("button", { name: "确认发送剩余 1 批" }).click();
+  await expect(panel).toContainText("已完成 2/2 批");
+  expect(await briefCalls(page)).toBe(3);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
+    "local-test-secret",
+  );
+  await panel.getByLabel("修改意图").fill("新意图");
+  await expect(panel.locator(".brief-preview")).toHaveCount(0);
+  await expect(panel.locator("article")).toHaveCount(0);
+});
+test("brief cancellation ignores late results and stops the queue", async ({ page }) => {
+  await bridge(page, { briefDelay: 300 });
+  const panel = await prepareBrief(page);
+  await panel.getByRole("button", { name: "确认发送 2 批" }).click();
+  await panel.getByRole("button", { name: "取消速览" }).click();
+  await expect(panel.getByRole("alert")).toContainText("已取消");
+  await page.waitForTimeout(420);
+  expect(await briefCalls(page)).toBe(1);
+  await expect(panel).toContainText("已完成 0/2 批");
+  await panel.getByLabel("模型名称").fill("updated");
+  await expect(panel.locator(".brief-preview")).toHaveCount(0);
 });

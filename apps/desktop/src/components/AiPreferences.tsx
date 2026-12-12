@@ -6,6 +6,7 @@ import { PromptEditor } from "./PromptEditor";
 
 const tasks = {
   overview: "AI 综述",
+  brief: "分批速览与风险",
   explain: "代码解释",
   quiz: "变更测验",
 } as const;
@@ -18,6 +19,16 @@ export function AiPreferences() {
   return (
     <details className="ai-preferences">
       <summary>AI 服务与提示词</summary>
+      <button
+        type="button"
+        onClick={() => {
+          connection.changeAddress("https://ark.cn-beijing.volces.com/api/v3");
+          connection.setModel("");
+          setSaved("请填写方舟接入点 ID 作为模型名称，并输入该服务的 API 密钥。");
+        }}
+      >
+        填入火山方舟北京区地址
+      </button>
       <ApiFields connection={connection} disabled={false} />
       <button
         type="button"

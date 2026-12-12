@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type {
-  FileAnalysis,
   IndexState,
   RepositorySnapshot,
   ReviewFlag,
@@ -8,11 +7,12 @@ import type {
   ReviewHunk,
   ReviewRule,
 } from "@diffkin/protocol";
-import { message, type DiffkinClient } from "../lib/client";
-import { entryKey, readAnalysis, type Entry } from "../lib/overview";
+import { type DiffkinClient } from "../lib/client";
+import { entryKey, type Entry } from "../lib/overview";
 import type { FileAnalysisCache } from "../lib/file-analysis-cache";
 import { useLocalReview } from "../lib/use-local-review";
-import { ReadingBlocks } from "./ReadingPage";
+import { Evidence } from "./Evidence";
+import { ReviewBrief } from "./ReviewBrief";
 import "./local-review.css";
 
 const groups: Record<ReviewGroup, string> = {
@@ -49,6 +49,7 @@ type Decision = keyof typeof decisions;
 type Item = { entry: Entry; key: string; hunk?: ReviewHunk; flag?: ReviewFlag; note?: string };
 type Props = {
   active: boolean;
+  settingsOpen: boolean;
   repositories: RepositorySnapshot[];
   workspaceSnapshotId: string | null;
   matches: Entry[];
@@ -82,6 +83,7 @@ function loadDecisions() {
 
 export function LocalReview({
   active,
+  settingsOpen,
   repositories,
   workspaceSnapshotId,
   matches,
@@ -112,7 +114,7 @@ export function LocalReview({
       setWriteFailed(true);
     }
   }
-  const [tab, setTab] = useState<"flags" | "groups" | "summary">("flags");
+  const [tab, setTab] = useState<"flags" | "groups" | "summary" | "brief">("flags");
   const [group, setGroup] = useState("");
   const [status, setStatus] = useState("");
   const [location, setLocation] = useState({ scope: "", page: 0 });
@@ -167,9 +169,11 @@ export function LocalReview({
   const items =
     tab === "summary"
       ? issues
-      : tab === "flags"
-        ? flags.filter((item) => !status || decision(item) === status)
-        : blocks.filter((item) => !group || (item.hunk?.group ?? "other") === group);
+      : tab === "brief"
+        ? []
+        : tab === "flags"
+          ? flags.filter((item) => !status || decision(item) === status)
+          : blocks.filter((item) => !group || (item.hunk?.group ?? "other") === group);
   const pageKey = JSON.stringify([scope, tab, group, status]);
   const page = Math.max(
     0,
@@ -193,7 +197,7 @@ export function LocalReview({
         {running && (
           <button onClick={() => setPaused(!paused)}>{paused ? "继续分析" : "暂停分析"}</button>
         )}
-        <span>仅在本机分析 · 不调用 AI</span>
+        <span>索引仅在本机生成 · AI 按需发送</span>
       </div>
       {failed.length > 0 && (
         <p role="alert">
@@ -210,6 +214,9 @@ export function LocalReview({
         </button>
         <button aria-pressed={tab === "groups"} onClick={() => setTab("groups")}>
           差异分组
+        </button>
+        <button aria-pressed={tab === "brief"} onClick={() => setTab("brief")}>
+          AI 速览
         </button>
         <button aria-pressed={tab === "summary"} onClick={() => setTab("summary")}>
           结论
@@ -256,7 +263,10 @@ export function LocalReview({
           <h4>已确认的问题</h4>
         </div>
       )}
-      {!items.length && (
+      {tab === "brief" && !settingsOpen && (
+        <ReviewBrief key={scope} entries={matches} api={api} cache={cache} />
+      )}
+      {tab !== "brief" && !items.length && (
         <p className="overview-empty">
           {running && !paused
             ? "正在建立索引…"
@@ -345,38 +355,6 @@ export function LocalReview({
           </button>
         </nav>
       )}
-    </section>
-  );
-}
-
-function Evidence({
-  entry,
-  hunk,
-  flag,
-  api,
-  cache,
-}: Pick<Props, "api" | "cache"> & { entry: Entry; hunk: ReviewHunk; flag?: ReviewFlag }) {
-  const [result, setResult] = useState<FileAnalysis | string>();
-  useEffect(() => {
-    const controller = new AbortController();
-    void readAnalysis(entry, api, cache, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setResult(data);
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) setResult(message(error));
-      });
-    return () => controller.abort();
-  }, [entry, api, cache]);
-  if (!result) return <p>正在读取冻结差异…</p>;
-  if (typeof result === "string" || !result.analysis)
-    return <p role="alert">{typeof result === "string" ? result : "请在文件对照中核对原始内容"}</p>;
-  return (
-    <section className="reading-excerpt" data-status={entry.file.status}>
-      <ReadingBlocks
-        analysis={result.analysis}
-        only={{ start: hunk.start, end: hunk.end, highlight: flag?.rawIndex ?? undefined }}
-      />
     </section>
   );
 }

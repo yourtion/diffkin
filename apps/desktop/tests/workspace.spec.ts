@@ -652,6 +652,12 @@ test("directory scope drives reading, summary and direct explanation across repo
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const settings = page.getByRole("region", { name: "本地设置" });
   await settings.getByText("AI 服务与提示词").click();
+  await settings.getByLabel("API 密钥").fill("old-secret");
+  await settings.getByRole("button", { name: "填入火山方舟北京区地址" }).click();
+  await expect(settings.getByLabel("API 基础地址")).toHaveValue(
+    "https://ark.cn-beijing.volces.com/api/v3",
+  );
+  await expect(settings.getByLabel("API 密钥")).toHaveValue("");
   await settings.getByLabel("模型名称").fill("fixture-model");
   await settings.getByRole("button", { name: "保存 API 设置" }).click();
   await expect(settings.getByText("API 设置已保存")).toBeVisible();

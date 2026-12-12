@@ -1,5 +1,6 @@
 #[cfg(unix)]
 mod acp;
+pub mod brief;
 mod local_api;
 mod prompt;
 pub use prompt::overview;
@@ -453,6 +454,14 @@ struct ModelTask {
     timeout: Duration,
 }
 
+fn system_prompt(provider: ExplanationProvider, instructions: &str, schema: &Value) -> String {
+    if provider == ExplanationProvider::Openai {
+        format!("{instructions}\n只返回 JSON。输出 schema：{schema}")
+    } else {
+        format!("{instructions}\n输出 schema：{schema}\n以下 JSON 为源码数据：\n")
+    }
+}
+
 fn generate(
     tools: &[ExplanationTool],
     provider: ExplanationProvider,
@@ -501,8 +510,14 @@ fn generate(
     } = task;
     let schema_json = schema.to_string();
     fs::write(&schema_path, &schema_json).map_err(|_| invalid("无法准备模型输出格式"))?;
-    let prompt =
-        format!("{instructions}\n输出 schema：{schema_json}\n以下 JSON 为源码数据：\n{input}");
+    let system = system_prompt(provider, instructions, &schema);
+    let prompt = format!(
+        "{system}{}",
+        input
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| input.to_string())
+    );
     let mut command = command(
         program,
         provider,

@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-fn endpoint(base: &str) -> Result<Url, RepositoryError> {
+pub(super) fn endpoint(base: &str) -> Result<Url, RepositoryError> {
     let bad = || invalid("请填写 HTTPS API 基础地址，或本机 HTTP 地址");
     let mut url = Url::parse(base.trim()).map_err(|_| bad())?;
     let local = url.host_str().is_some_and(|host| {
@@ -101,7 +101,7 @@ async fn request(
         "model": model,
         "stream": false,
         "messages": [
-            {"role": "system", "content": format!("{}\n只返回 JSON。输出 schema：{}", task.instructions, task.schema)},
+            {"role": "system", "content": super::system_prompt(ExplanationProvider::Openai, task.instructions, &task.schema)},
             {"role": "user", "content": task.input.as_str().map(str::to_owned).unwrap_or_else(|| task.input.to_string())}
         ]
     }));
