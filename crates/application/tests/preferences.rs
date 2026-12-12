@@ -59,8 +59,18 @@ fn preferences() -> AppPreferences {
             layout: DiffLayout::Unified,
             fold_formats: false,
             collapse_unchanged: true,
+            comfortable: Some(true),
         },
     }
+}
+
+#[test]
+fn old_view_preferences_use_compact_density() {
+    let mut old = serde_json::to_value(preferences()).unwrap();
+    old["view"].as_object_mut().unwrap().remove("comfortable");
+    let restored: AppPreferences = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(restored.view.comfortable, None);
+    assert_eq!(serde_json::to_value(restored).unwrap(), old);
 }
 
 #[test]

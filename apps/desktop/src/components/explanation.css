@@ -14,7 +14,7 @@
   padding: 14px;
 }
 .explanation-panel h2 {
-  font-size: 15px;
+  font-size: var(--fs-lg);
 }
 .explanation-panel label {
   display: flex;
@@ -44,12 +44,12 @@
   padding: 8px;
   background: var(--surface);
   border: 1px solid var(--line);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .explanation-panel .executable-path,
 .explanation-byline {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .explanation-actions {
   margin: 10px 0;
@@ -60,7 +60,7 @@
 }
 .explanation-answer h3 {
   margin: 14px 0 4px;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .explanation-answer h3 small {
   color: var(--accent);
@@ -94,7 +94,7 @@
   font-weight: 400;
   overflow-wrap: anywhere;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   cursor: pointer;
 }
 .quiz-choice:has(:checked) {

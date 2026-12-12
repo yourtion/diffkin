@@ -4,8 +4,8 @@
   gap: 6px;
 }
 .picker-error {
-  color: #a03835;
-  font-size: 12px;
+  color: var(--danger);
+  font-size: var(--fs-sm);
 }
 .revision-picker {
   position: relative;
@@ -14,10 +14,10 @@
 }
 .revision-picker > input {
   width: 155px;
-  border-radius: 6px 0 0 6px;
+  border-radius: var(--r-md) 0 0 var(--r-md);
 }
 .revision-picker > button {
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 var(--r-md) var(--r-md) 0;
   margin-left: -1px;
   white-space: nowrap;
 }
@@ -32,8 +32,8 @@
   padding: 12px;
   background: var(--surface);
   border: 1px solid var(--line);
-  box-shadow: 0 8px 30px #24342b22;
-  border-radius: 9px;
+  box-shadow: 0 8px 30px var(--shadow);
+  border-radius: var(--r-lg);
   z-index: 50;
   display: flex;
   flex-direction: column;
@@ -49,7 +49,7 @@
 }
 .revision-menu p {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .revision-options {
   max-height: 270px;
@@ -73,29 +73,75 @@
   color: var(--muted);
 }
 .revision-options code {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 
-.preferences-panel {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  align-items: center;
-  padding: 14px 20px;
+.preferences-drawer {
+  margin: 0 0 0 auto;
+  width: min(400px, 100vw);
+  height: 100%;
+  max-height: 100%;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+  color: var(--text);
   background: var(--panel);
+  box-shadow: -8px 0 24px var(--shadow);
+}
+.preferences-drawer::backdrop {
+  background: var(--backdrop);
+}
+.preferences-panel {
+  display: grid;
+  gap: 16px;
+  padding: 0 20px 20px;
+}
+.preferences-panel header {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  padding: 16px 0;
   border-bottom: 1px solid var(--line);
-  flex-shrink: 0;
+  z-index: 1;
 }
-.preferences-panel > div:first-child {
-  flex-basis: 100%;
+.preferences-panel h2 {
+  font-size: var(--fs-xl);
+}
+.preferences-panel header,
+.preferences-panel > fieldset > label:not(.check) {
   display: flex;
-  gap: 14px;
-  align-items: baseline;
+  align-items: center;
+  justify-content: space-between;
 }
-.preferences-panel p {
-  font-size: 11px;
+.preferences-panel > fieldset,
+.preferences-panel > details {
+  margin: 0;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  padding: 16px;
 }
+.preferences-panel > fieldset {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.preferences-panel > fieldset > label {
+  width: 100%;
+}
+.preferences-panel legend,
+.preferences-panel > details > summary {
+  font-weight: 600;
+}
+.preferences-panel summary {
+  cursor: pointer;
+}
+.preferences-panel p,
 .preferences-status {
   color: var(--muted);
+}
+.preferences-panel output {
+  overflow-wrap: anywhere;
 }

@@ -23,20 +23,20 @@
   justify-content: space-between;
 }
 .overview-heading {
-  padding: 12px 20px;
+  padding: 6px 16px;
   border-bottom: 1px solid var(--line);
   align-items: center;
 }
 .overview-heading h2 {
   line-height: 1.2;
-  font-size: 19px;
+  font-size: var(--fs-xl);
   letter-spacing: 0;
 }
 .overview-heading p {
   color: var(--muted);
   overflow-wrap: anywhere;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .overview-total {
   display: flex;
@@ -46,11 +46,9 @@
   color: var(--muted);
 }
 .overview-total strong {
-  font:
-    500 23px/1 ui-monospace,
-    monospace;
-  color: var(--accent);
-  letter-spacing: -0.06em;
+  font: 500 var(--fs-xl)/1 var(--font-mono);
+  color: var(--text);
+  letter-spacing: -0.03em;
 }
 .overview-grid {
   display: grid;
@@ -63,7 +61,7 @@
 .overview-scope h3,
 .overview-scope label {
   display: block;
-  font-size: 14px;
+  font-size: var(--fs-md);
   margin: 0 0 12px;
   letter-spacing: 0;
 }
@@ -87,27 +85,27 @@
   display: flex;
   gap: 2px;
   height: 7px;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   overflow: hidden;
   background: var(--line);
 }
 .change-overview .modified {
-  background: #54829d;
+  background: var(--st-modified);
 }
 .change-overview .added {
-  background: #459675;
+  background: var(--st-added);
 }
 .change-overview .deleted {
-  background: #bd645b;
+  background: var(--st-deleted);
 }
 .change-overview .renamed {
-  background: #9c76b3;
+  background: var(--st-renamed);
 }
 .change-overview .type-changed {
-  background: #b38b42;
+  background: var(--st-modified);
 }
 .change-overview .conflict {
-  background: #b14339;
+  background: var(--danger);
 }
 .status-filters {
   margin: 8px 0 22px;
@@ -133,7 +131,7 @@
   display: inline-block;
   width: 8px;
   height: 8px;
-  border-radius: 2px;
+  border-radius: var(--r-sm);
   flex-shrink: 0;
 }
 .area-bars button {
@@ -159,14 +157,15 @@
 .status-filters button:hover,
 .area-bars button:hover {
   background: var(--tint);
-  color: var(--accent);
+  color: var(--on-tint);
 }
 .overview-tools {
   flex-wrap: wrap;
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 12px 0 7px;
+  padding: 4px 0;
+  min-height: 40px;
   background: var(--surface);
 }
 .reading-switch {
@@ -174,7 +173,7 @@
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r-lg);
   background: var(--surface);
 }
 .reading-switch button {
@@ -182,12 +181,13 @@
   font-weight: 600;
 }
 .overview-tools input {
-  width: min(220px, 100%);
+  width: min(220px, 36%);
+  padding-block: 5px;
 }
 .overview-caption {
   border-bottom: 1px solid var(--line);
-  font-size: 12px;
-  padding: 7px 0;
+  font-size: var(--fs-sm);
+  padding: 4px 0;
 }
 .overview-index {
   list-style: none;
@@ -200,9 +200,9 @@
   grid-template-columns: 78px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   text-align: left;
-  padding: 14px 8px;
+  padding: 8px;
   background: transparent;
   border: 0;
   border-bottom: 1px solid var(--line);
@@ -215,12 +215,12 @@
   display: flex;
   gap: 7px;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .index-path,
 .reading-excerpt header strong {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
 }
 .overview-pagination {
@@ -232,35 +232,86 @@
   padding: 16px 0;
 }
 .reading-excerpt {
-  margin: 14px 0 22px;
+  margin: 8px 0 16px;
 }
 .reading-excerpt header {
+  position: sticky;
+  top: 40px;
+  background: var(--surface);
   justify-content: start;
-  flex-wrap: wrap;
   gap: 8px;
+  min-height: 28px;
 }
 .reading-excerpt header > span {
   color: var(--muted);
 }
+.reading-excerpt header strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .reading-excerpt header button {
   margin-left: auto;
 }
+.reading-excerpt button,
+.overview-caption button,
+.overview-tools button {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  line-height: 16px;
+}
 .reading-excerpt pre {
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
   overflow: auto;
-  padding: 8px 0;
+  margin: 0;
+  padding: 0;
+  tab-size: 2;
+  font: var(--fs-code)/var(--lh-code) var(--font-mono);
 }
 .reading-excerpt pre code {
-  display: block;
-  padding: 2px 10px;
+  display: grid;
+  grid-template-columns: 5ch 5ch 3ch auto;
+  min-width: 100%;
+  width: max-content;
+  padding-right: 12px;
+}
+.reading-excerpt .old-line,
+.reading-excerpt .new-line {
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+.reading-excerpt .edit-sign {
+  text-align: center;
+  user-select: none;
 }
 .reading-excerpt .addition {
-  background: color-mix(in srgb, #4b9e64 13%, transparent);
+  background: var(--diff-add-line);
 }
 .reading-excerpt .deletion {
-  background: color-mix(in srgb, #cf6760 13%, transparent);
+  background: var(--diff-del-line);
+}
+.reading-excerpt .addition .edit-sign {
+  color: var(--st-added);
+}
+.reading-excerpt .deletion .edit-sign {
+  color: var(--st-deleted);
+}
+.reading-excerpt[data-status="added"] .addition {
+  background: var(--surface);
+  border-left: 2px solid var(--st-added);
+}
+.expand-lines {
+  width: 100%;
+  color: var(--muted);
+}
+.overview-index li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.overview-index li:has(input:checked) .index-path {
+  color: var(--muted);
 }
 @media (max-width: 640px) {
   .overview-grid {
@@ -313,9 +364,7 @@
   overflow-wrap: anywhere;
 }
 .impact-groups strong {
-  font:
-    600 15px/1.5 ui-monospace,
-    monospace;
+  font: 600 var(--fs-md)/1.5 var(--font-mono);
 }
 .impact-groups small {
   color: var(--muted);
@@ -328,7 +377,7 @@
 }
 .impact-groups b {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 /* A fixed scope navigator and independently scrolling changes pane, as in a desktop Git client. */
@@ -359,7 +408,7 @@
   max-width: 840px;
 }
 .overview-ai h3 {
-  font-size: 16px;
+  font-size: var(--fs-lg);
 }
 .overview-ai p {
   color: var(--muted);
@@ -410,7 +459,7 @@
   background: var(--surface);
   color: inherit;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r-md);
   padding: 8px;
   resize: vertical;
 }
@@ -420,9 +469,7 @@
   gap: 4px;
 }
 .prompt-tokens button {
-  font:
-    11px ui-monospace,
-    monospace;
+  font: var(--fs-xs) var(--font-mono);
 }
 .prompt-editor fieldset > button {
   justify-self: start;
@@ -489,20 +536,20 @@
 
 .scope-nav button b {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   flex-shrink: 0;
 }
 
 .overview-caption {
   justify-content: start;
   flex-wrap: wrap;
-  min-height: 44px;
+  min-height: 34px;
 }
 
 .overview-caption h3 {
   text-transform: none;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--fs-lg);
   overflow-wrap: anywhere;
 }
 
@@ -511,7 +558,7 @@
 }
 
 .reading-block {
-  margin-top: 10px;
+  margin-top: 4px;
 }
 
 .reading-block-heading,
@@ -523,16 +570,17 @@
 }
 
 .reading-block-heading {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 
-.reading-block pre {
-  margin-top: 6px;
+.reading-block-heading {
+  background: var(--panel);
+  padding-left: 8px;
 }
 
 .overview-grid.with-ai {
-  grid-template-columns: clamp(160px, 17vw, 245px) minmax(0, 1fr) clamp(295px, 29vw, 395px);
+  grid-template-columns: min(15%, 245px) minmax(0, 1fr) min(25%, 395px);
 }
 
 .review-ai-sidebar {
@@ -544,7 +592,7 @@
 }
 
 .review-ai-heading h2 {
-  font-size: 15px;
+  font-size: var(--fs-lg);
 }
 
 .review-ai-sidebar .overview-ai {
@@ -626,8 +674,8 @@
   list-style: none;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 6px;
-  box-shadow: 0 8px 24px #0002;
+  border-radius: var(--r-md);
+  box-shadow: 0 8px 24px var(--shadow);
   overflow-wrap: anywhere;
 }
 
@@ -642,4 +690,55 @@
 
 .request-api-settings[open] .api-fields {
   margin-top: 8px;
+}
+
+.overview-heading > div:first-child,
+.overview-index .overview-file {
+  min-width: 0;
+}
+.overview-heading h2 {
+  white-space: nowrap;
+  font-size: var(--fs-lg);
+}
+.overview-heading p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.overview-tools {
+  column-gap: 4px;
+}
+@media (max-width: 1000px) {
+  .overview-tools input {
+    flex: 1;
+    min-width: 100px;
+  }
+}
+
+/* The comparison is already visible in the context bar while reading. */
+.reading-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.reading-heading .overview-directions {
+  display: none;
+}
+.review-context .review-progress {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+[data-review-row]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.overview-heading .primary {
+  flex-shrink: 0;
+  white-space: nowrap;
 }

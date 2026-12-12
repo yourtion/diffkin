@@ -725,6 +725,9 @@ test("wide review shows files and lets the reader reclaim code space", async ({ 
   await expect(separator).toHaveAttribute("aria-valuenow", "280");
   await page.getByRole("button", { name: "变更详情", exact: true }).click();
   await expect(page.locator(".inspector")).toBeVisible();
+  expect((await page.locator(".merge-host").boundingBox())!.width).toBeGreaterThanOrEqual(
+    1200 * 0.6,
+  );
   await page.getByRole("button", { name: "收起详情", exact: true }).click();
   await page.getByRole("button", { name: /变更文件 ·/ }).click();
   await page.screenshot({ path: "test-results/reading-focus-1200.png", fullPage: true });
@@ -770,13 +773,13 @@ test("browsing a large file list survives unrelated review updates", async ({ pa
   await expect(page.getByRole("button", { name: "标记已审查", exact: true })).toBeEnabled();
   const viewport = page.locator(".virtual-files");
   await viewport.evaluate((node) => {
-    node.scrollTop = 44 * 5000;
+    node.scrollTop = 22 * 5000;
   });
-  await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(44 * 5000);
+  await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(22 * 5000);
   await page.getByRole("button", { name: "变更详情", exact: true }).click();
-  await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(44 * 5000);
+  await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(22 * 5000);
   await page.getByRole("button", { name: "标记已审查", exact: true }).click();
-  await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(44 * 5000);
+  await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(22 * 5000);
   expect(await page.locator(".file-item").count()).toBeLessThan(40);
 });
 
@@ -786,14 +789,14 @@ test("loading another file page keeps the navigation viewport", async ({ page })
   await expect(page.getByRole("button", { name: "标记已审查", exact: true })).toBeEnabled();
   const viewport = page.locator(".virtual-files");
   await viewport.evaluate((node) => {
-    node.scrollTop = 44 * 150;
+    node.scrollTop = 22 * 150;
   });
-  await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(44 * 150);
+  await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(22 * 150);
   await page.getByRole("button", { name: "加载更多（200/420）", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "加载更多（400/420）", exact: true }),
   ).toBeVisible();
-  await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(44 * 150);
+  await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(22 * 150);
 });
 
 test("reopening navigation reveals a file selected while the panel was hidden", async ({
@@ -839,9 +842,9 @@ test("a new snapshot reveals the selected file even when its path identity is un
   const viewport = page.locator(".virtual-files");
   await expect(page.getByRole("button", { name: "标记已审查", exact: true })).toBeEnabled();
   await viewport.evaluate((node) => {
-    node.scrollTop = 44 * 150;
+    node.scrollTop = 22 * 150;
   });
-  await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(44 * 150);
+  await expect.poll(() => viewport.evaluate((node) => node.scrollTop)).toBe(22 * 150);
   await page.getByRole("button", { name: "刷新比较", exact: true }).click();
   await expect(page.getByRole("button", { name: "标记已审查", exact: true })).toBeEnabled();
   await expect(page.locator(".file-item.selected")).toBeVisible();
@@ -1236,3 +1239,218 @@ test("a new overview scope cancels its pending model answer", async ({ page }) =
     ),
   ).toContain("cancel_job");
 });
+
+test("review status follows the same evidence across index, reading and file views", async ({
+  page,
+}) => {
+  await bridge(page);
+  await startComparison(page);
+  const progress = page.locator(".review-progress");
+  await expect(progress).toHaveText("已审查 0/2");
+  await page.getByRole("button", { name: "文件索引", exact: true }).click();
+  const toggle = page.getByRole("checkbox", { name: "审查 src/withdraw.ts" });
+  await toggle.check();
+  await expect(progress).toHaveText("已审查 1/2");
+  await page.getByRole("button", { name: "影响范围", exact: true }).click();
+  const area = page.getByRole("button", { name: "阅读 repo / src 的改动" });
+  await expect(area).toContainText("已审查 1/2");
+  await area.click();
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(progress).toHaveText("已审查 0/2");
+  await page.getByRole("button", { name: "文件对照", exact: true }).first().click();
+  await expect(page.getByRole("button", { name: "标记已审查", exact: true })).toBeEnabled();
+  await page.keyboard.press("e");
+  await expect(progress).toHaveText("已审查 1/2");
+  await page.keyboard.press("n");
+  await expect(page.locator(".file-heading h2")).toHaveText("src/other.ts");
+  await page.getByRole("button", { name: "← 返回总览" }).click();
+  await expect(toggle).toBeChecked();
+});
+
+test("long blocks fit both densities and the settings drawer preserves reading position", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const payload = structuredClone(result);
+  const lines = Array.from({ length: 80 }, (_, i) => ({
+    kind: "insert" as const,
+    oldLine: null,
+    newLine: i + 1,
+    text: "const line" + (i + 1) + " = " + i + ";\n",
+  }));
+  payload.analysis!.raw = { schemaVersion: 1, added: 80, removed: 0, lines };
+  payload.file.before = "";
+  payload.file.after = lines.map((l) => l.text).join("");
+  await bridge(page, {}, payload);
+  await startComparison(page);
+  await page.getByRole("button", { name: "连续阅读", exact: true }).click();
+  const rows = page.locator(".reading-block pre code");
+  await expect(rows).toHaveCount(48);
+  const count = () =>
+    rows.evaluateAll((nodes) => {
+      const visible = nodes[0].closest(".overview-content")!.getBoundingClientRect();
+      return nodes.filter((node) => node.getBoundingClientRect().bottom <= visible.bottom).length;
+    });
+  await expect(rows.first()).toHaveCSS("line-height", "18px");
+  await page.screenshot({ path: "test-results/compact-reading.png" });
+  expect(await count()).toBeGreaterThanOrEqual(30);
+  const settings = page.getByRole("button", { name: "设置", exact: true });
+  await settings.click();
+  await page.getByLabel("阅读密度").selectOption("comfortable");
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeFocused();
+  await expect(rows.first()).toHaveCSS("line-height", "20px");
+  expect(await count()).toBeGreaterThanOrEqual(26);
+  await page.getByRole("button", { name: "展开剩余 32 行" }).click();
+  await expect(rows).toHaveCount(80);
+  const reader = page.locator(".overview-content");
+  await reader.evaluate((el) => {
+    el.scrollTop = 320;
+  });
+  const before = await reader.boundingBox();
+  await page.keyboard.press("ControlOrMeta+,");
+  await expect(page.getByRole("dialog", { name: "设置" })).toBeVisible();
+  await page.screenshot({ path: "test-results/reading-preferences.png" });
+  expect(await reader.boundingBox()).toEqual(before);
+  await page.keyboard.press("Escape");
+  expect(await reader.evaluate((el) => el.scrollTop)).toBe(320);
+});
+
+test("review shortcuts respect text input, filters and file focus across views", async ({
+  page,
+}) => {
+  await bridge(page);
+  await startComparison(page);
+  await page.getByRole("button", { name: "开始审查 →" }).click();
+  const rows = page.locator(".reading-excerpt");
+  await expect(rows.first()).toBeFocused();
+  await expect(rows.first().getByRole("checkbox")).toBeEnabled();
+  await page.keyboard.press("e");
+  await expect(rows.first().getByRole("checkbox")).toBeChecked();
+  await page.keyboard.press("n");
+  await expect(rows.last()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".file-heading h2")).toHaveText("src/other.ts");
+  await page.keyboard.press("Escape");
+  await expect(rows.last()).toBeFocused();
+  await page.getByRole("button", { name: "文件索引", exact: true }).click();
+  const search = page.getByLabel("搜索变更路径");
+  await search.focus();
+  await page.keyboard.type("ejkn");
+  await expect(search).toHaveValue("ejkn");
+  await search.clear();
+  const state = page.getByLabel("审查状态");
+  await state.selectOption("pending");
+  const files = page.locator(".overview-file");
+  await expect(files).toHaveCount(1);
+  await expect(files).toContainText("src/other.ts");
+  await state.selectOption("reviewed");
+  await expect(files).toHaveCount(1);
+  await expect(files).toContainText("src/withdraw.ts");
+  await files.focus();
+  await page.keyboard.press("e");
+  await expect(files).toHaveCount(0);
+  await expect(page.locator(".review-progress")).toHaveText("已审查 0/2");
+  await page.getByRole("button", { name: /全部变更/ }).click();
+  await expect(state).toHaveValue("");
+});
+
+test("keyboard moves across reading pages and density changes preserve the selected tree row", async ({
+  page,
+}) => {
+  await bridge(page, { count: 420 });
+  await startComparison(page);
+  await page.getByRole("button", { name: "开始审查 →" }).click();
+  const current = page.locator(".reading-excerpt:focus");
+  await expect(current).toContainText("file-0000.ts");
+  for (let i = 1; i <= 6; i++) {
+    await page.keyboard.press("j");
+    await expect(current).toContainText("file-000" + i + ".ts");
+  }
+  await page.keyboard.press("k");
+  await expect(current).toContainText("file-0005.ts");
+  await page.keyboard.press("Enter");
+  const selected = page.locator(".file-item.selected");
+  await expect(selected).toHaveCSS("height", "22px");
+  await page.getByRole("button", { name: "目录树", exact: true }).click();
+  await page.getByRole("button", { name: "标记已审查", exact: true }).click();
+  await expect(page.locator(".directory-row").first()).toContainText("已审查 1/200");
+  await page.getByLabel("筛选文件").fill("file-0419.ts");
+  await page.locator(".file-item").click();
+  await page.getByLabel("筛选文件").clear();
+  await expect(selected).toBeInViewport();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByLabel("阅读密度").selectOption("comfortable");
+  await page.keyboard.press("Escape");
+  await expect(selected).toHaveCSS("height", "28px");
+  await expect(selected).toBeInViewport();
+  await expect(selected).toContainText("file-0419.ts");
+});
+
+for (const theme of ["light", "dark"] as const)
+  test("review labels and diff text meet contrast in " + theme + " mode", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await bridge(page);
+    async function checkText(selectors: string[]) {
+      for (const selector of selectors) {
+        const labels = page.locator(selector);
+        await expect(labels.first()).toBeVisible();
+        const low = await labels.evaluateAll((nodes) => {
+          function channels(color: string) {
+            return color.match(/[\d.]+/g)!.map(Number);
+          }
+          function over([r, g, b, alpha = 1]: number[], base: number[]) {
+            return [r, g, b].map((v, i) => v * alpha + base[i] * (1 - alpha));
+          }
+          function surface(el: Element): number[] {
+            const rgba = channels(getComputedStyle(el).backgroundColor);
+            return rgba.length === 3 || !el.parentElement
+              ? rgba
+              : over(rgba, surface(el.parentElement));
+          }
+          function luminance(color: number[]) {
+            const [r, g, b] = color.map((value) => {
+              const s = value / 255;
+              return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          }
+          return nodes.flatMap((node) => {
+            if (!node.textContent?.trim()) return [];
+            const bg = surface(node);
+            const fg = over(channels(getComputedStyle(node).color), bg);
+            const a = luminance(fg),
+              b = luminance(bg);
+            const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+            return ratio >= 4.5 ? [] : [{ label: node.textContent, fg, bg, ratio }];
+          });
+        });
+        expect.soft(low, selector).toEqual([]);
+      }
+    }
+    await checkText([".brand h1", ".local-badge"]);
+    await startComparison(page);
+    await checkText([
+      ".review-progress",
+      ".overview-heading p",
+      ".app-header button[aria-pressed=true]",
+      ".scope-nav button[aria-pressed=true]",
+      ".overview-heading .primary",
+    ]);
+    await page.getByRole("button", { name: "连续阅读", exact: true }).click();
+    await checkText([
+      ".reading-block-heading",
+      ".reading-block code",
+      ".reading-block .edit-sign",
+      ".reading-block .old-line",
+      ".reading-block .new-line",
+    ]);
+    await page.getByRole("button", { name: "文件对照", exact: true }).first().click();
+    await checkText([
+      ".file-item.selected .file-status",
+      ".file-item.selected .path-directory",
+      ".cm-line span",
+      ".cm-lineNumbers",
+    ]);
+  });

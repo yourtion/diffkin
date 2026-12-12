@@ -119,7 +119,7 @@ test("directory selection and cancellation never open a repository automatically
   await page.keyboard.press("ControlOrMeta+o");
   await expect(path).toHaveValue("/selected/repository");
   expect(await calls(page, "open_comparison")).toEqual([]);
-  await page.getByRole("button", { name: "工作区", exact: true }).click();
+  await page.getByRole("button", { name: "首页", exact: true }).click();
   await page.getByRole("button", { name: "开始审查", exact: true }).click();
   await page.getByRole("button", { name: "保存为工作区…" }).click();
   await page.evaluate(() => {
@@ -254,6 +254,7 @@ test("native settings persist paths, refs and view preferences across reload wit
     .getByRole("textbox", { name: "基准（修改前）", exact: true })
     .fill("refs/heads/release");
   await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByLabel("阅读密度").selectOption("comfortable");
   await page.getByLabel("默认差异视图").selectOption("unified");
   await page.getByLabel("自动收起已证明的格式变化").uncheck();
   await expect(page.getByText("已自动保存到本机", { exact: true })).toBeVisible();
@@ -272,6 +273,7 @@ test("native settings persist paths, refs and view preferences across reload wit
     "refs/heads/release",
   );
   await page.getByRole("button", { name: "设置", exact: true }).click();
+  await expect(page.getByLabel("阅读密度")).toHaveValue("comfortable");
   await expect(page.getByLabel("默认差异视图")).toHaveValue("unified");
   await expect(page.getByLabel("自动收起已证明的格式变化")).not.toBeChecked();
   expect(await calls(page, "open_comparison")).toEqual([]);

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { FileSummary } from "@diffkin/protocol";
 
-const rowHeight = 44;
 const statuses: Record<string, string> = {
   added: "A",
   deleted: "D",
@@ -35,6 +34,8 @@ export function ChangeNavigator({
   const [top, setTop] = useState(0);
   const [height, setHeight] = useState(600);
   const viewport = useRef<HTMLDivElement>(null);
+  const measure = useRef<HTMLDivElement>(null);
+  const [rowHeight, setRowHeight] = useState(0);
   const rows = useMemo(() => {
     const result: Row[] = [];
     const seen = new Set<string>();
@@ -57,6 +58,21 @@ export function ChangeNavigator({
     }
     return result;
   }, [files, tree, closed, query]);
+  const progress = useMemo(() => {
+    const counts = new Map<string, { done: number; total: number }>();
+    if (tree)
+      for (const file of files) {
+        const done = reviewed(file);
+        for (let i = file.path.indexOf("/"); i >= 0; i = file.path.indexOf("/", i + 1)) {
+          const dir = file.path.slice(0, i);
+          const count = counts.get(dir) ?? { done: 0, total: 0 };
+          count.total++;
+          if (done) count.done++;
+          counts.set(dir, count);
+        }
+      }
+    return counts;
+  }, [tree, files, reviewed]);
   const fileRows = useMemo(() => {
     const indexes = new Map<string, number>();
     rows.forEach((row, index) => {
@@ -67,9 +83,14 @@ export function ChangeNavigator({
   const selectedRow = selected === undefined ? undefined : fileRows.get(selected);
   useEffect(() => {
     const element = viewport.current;
-    if (!element) return;
-    const observer = new ResizeObserver(() => setHeight(element.clientHeight));
+    const sample = measure.current;
+    if (!element || !sample) return;
+    const observer = new ResizeObserver(() => {
+      if (sample.offsetHeight) setRowHeight(sample.offsetHeight);
+      if (element.clientHeight) setHeight(element.clientHeight);
+    });
     observer.observe(element);
+    observer.observe(sample);
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
@@ -79,12 +100,12 @@ export function ChangeNavigator({
   // review updates must not interrupt manual scrolling.
   useEffect(() => {
     const element = viewport.current;
-    if (visible && selectedRow !== undefined && element) {
+    if (visible && rowHeight && selectedRow !== undefined && element) {
       const y = selectedRow * rowHeight;
       if (y < element.scrollTop || y + rowHeight > element.scrollTop + element.clientHeight)
         element.scrollTop = y;
     }
-  }, [selected, selectedRow, query, tree, visible, snapshotId]);
+  }, [selected, selectedRow, query, tree, visible, snapshotId, rowHeight]);
   function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
@@ -107,8 +128,10 @@ export function ChangeNavigator({
       element.querySelector<HTMLButtonElement>(`[data-row="${next}"] button`)?.focus(),
     );
   }
-  const start = Math.max(0, Math.min(rows.length - 1, Math.floor(top / rowHeight) - 4));
-  const end = Math.min(rows.length, start + Math.ceil(height / rowHeight) + 9);
+  const start = rowHeight
+    ? Math.max(0, Math.min(rows.length - 1, Math.floor(top / rowHeight) - 2))
+    : 0;
+  const end = rowHeight ? Math.min(rows.length, start + Math.ceil(height / rowHeight) + 5) : 0;
   return (
     <>
       <div className="navigator-layout">
@@ -125,6 +148,11 @@ export function ChangeNavigator({
         ref={viewport}
         onScroll={(event) => setTop(event.currentTarget.scrollTop)}
       >
+        <div
+          ref={measure}
+          aria-hidden="true"
+          style={{ position: "absolute", visibility: "hidden", height: "var(--h-file-row)" }}
+        />
         <div style={{ height: rows.length * rowHeight, position: "relative" }}>
           {rows.slice(start, end).map((row, offset) => (
             <div
@@ -152,8 +180,13 @@ export function ChangeNavigator({
                     })
                   }
                 >
-                  {!query && closed.has(row.directory) ? "▸" : "▾"}{" "}
-                  {row.directory.split("/").at(-1)}
+                  <span>
+                    {!query && closed.has(row.directory) ? "▸" : "▾"}{" "}
+                    {row.directory.split("/").at(-1)}
+                  </span>
+                  <small>
+                    已审查 {progress.get(row.directory)?.done}/{progress.get(row.directory)?.total}
+                  </small>
                 </button>
               ) : (
                 <button

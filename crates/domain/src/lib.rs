@@ -19,6 +19,9 @@ pub use validation::*;
 pub use workspace::*;
 
 pub const SCHEMA_VERSION: u32 = 1;
+/// Review identity for files that support detailed analysis.
+pub const RULE_VERSION: &str = "syntax-v2";
+pub const METADATA_RULE_VERSION: &str = "metadata-v1";
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

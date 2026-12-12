@@ -1,8 +1,7 @@
 /* Review workspace: keep source space stable and put secondary detail on demand. */
 .review-shell {
   --navigation-width: 260px;
-  --muted: #65716b;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .review-shell [hidden] {
   display: none !important;
@@ -11,7 +10,7 @@
   padding: 7px 16px;
 }
 .review-shell .app-header h1 {
-  font-size: 16px;
+  font-size: var(--fs-lg);
 }
 .review-context {
   display: flex;
@@ -30,7 +29,7 @@
 }
 .review-context > span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 .review-context code {
@@ -39,7 +38,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .review-context button {
@@ -49,7 +48,7 @@
   padding: 4px 14px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .capture-notes summary {
   width: fit-content;
@@ -67,20 +66,22 @@
 }
 .review-shell .file-name {
   display: flex;
-  flex-direction: column;
-  white-space: normal;
+  align-items: baseline;
+  gap: 6px;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .review-shell .path-basename {
   order: -1;
+  flex-shrink: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .review-shell .path-directory {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -89,22 +90,22 @@
   display: none;
 }
 .review-shell .file-item {
-  padding: 6px 10px;
+  padding: 0 10px;
   align-items: center;
 }
 .review-shell .file-item.selected {
   background: var(--tint);
 }
 .review-shell .file-status {
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .review-shell .file-search {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .navigation-scope {
   padding: 0 12px 8px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .navigation-resizer {
   flex: 0 0 5px;
@@ -124,28 +125,28 @@
   min-width: 0;
 }
 .review-shell .file-heading h2 {
-  font-size: 13px;
+  font-size: var(--fs-md);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .review-shell .file-heading p,
 .review-shell .file-heading button {
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .review-shell .diff-toolbar {
   padding: 5px 10px;
 }
 .review-shell .diff-toolbar button,
 .review-shell .diff-toolbar .check {
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .review-shell .source-headings,
 .review-shell .source-headings button,
 .review-shell .source-meta,
 .review-shell .file-help,
 .review-shell footer {
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .review-shell .source-headings > span {
   padding: 3px 12px;
@@ -160,8 +161,21 @@
   width: 300px;
   background: var(--panel);
   border-left: 1px solid var(--line);
-  box-shadow: -8px 0 24px #0001;
+  box-shadow: -8px 0 24px var(--shadow);
   overflow: auto;
+}
+/* Keep at least 60% for code when both panels share the desktop layout. */
+@media (min-width: 1001px) {
+  .workspace:has(.review-details:not([hidden])) .files-panel {
+    max-width: calc(40vw - min(22vw, 300px) - 6px);
+  }
+  .workspace:has(.files-panel:not([hidden])) .review-details {
+    flex-basis: min(22vw, 300px);
+    min-width: 0;
+  }
+  .navigator-layout {
+    flex-wrap: wrap;
+  }
 }
 .review-shell .inspector {
   width: 100%;
@@ -176,10 +190,10 @@
 .review-shell .event-location,
 .review-shell .coverage,
 .review-shell .facet {
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .review-shell .event strong {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 @media (max-width: 1000px) {
   .review-context {
@@ -194,7 +208,7 @@
     bottom: 0;
     left: 0;
     z-index: 4;
-    box-shadow: 8px 0 24px #0001;
+    box-shadow: 8px 0 24px var(--shadow);
     border-right: 1px solid var(--line);
     max-width: 80%;
   }
@@ -205,16 +219,6 @@
     display: none;
   }
 }
-@media (prefers-color-scheme: dark) {
-  .review-shell {
-    --muted: #a7b5ad;
-    --surface: #1c2220;
-    --panel: #222a26;
-    --line: #3a463f;
-    --tint: #2b4035;
-  }
-}
-
 .review-shell .navigation-resizer {
   margin: 0;
   padding: 0;
@@ -230,7 +234,7 @@
   }
 }
 .review-shell .app-header {
-  min-height: 40px;
+  min-height: var(--h-titlebar);
   padding: 5px 16px;
 }
 .review-shell .app-header button,
@@ -239,7 +243,8 @@
   line-height: 18px;
 }
 .review-context {
-  padding: 5px 12px;
+  padding: 3px 12px;
+  min-height: 36px;
 }
 .review-shell .file-heading {
   padding: 6px 14px;
@@ -265,27 +270,9 @@
   line-height: 15px;
 }
 .review-shell footer {
+  min-height: var(--h-statusbar);
   padding: 4px 16px;
   line-height: 15px;
-}
-
-.review-shell {
-  --syntax-keyword: #7943a0;
-  --syntax-string: #9b3427;
-  --syntax-literal: #256240;
-  --syntax-type: #176979;
-  --syntax-function: #285eb0;
-  --syntax-error: #ad3030;
-}
-@media (prefers-color-scheme: dark) {
-  .review-shell {
-    --syntax-keyword: #d6a7ed;
-    --syntax-string: #f1b2a2;
-    --syntax-literal: #a5d9aa;
-    --syntax-type: #8bd2da;
-    --syntax-function: #9fc9ff;
-    --syntax-error: #ffa5a5;
-  }
 }
 
 .review-shell .file-heading h2 {
@@ -312,11 +299,15 @@
 }
 .navigator-layout span {
   margin-left: auto;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .directory-row {
-  height: 44px;
+  height: 100%;
+  padding-block: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   width: 100%;
   border: 0;
   border-radius: 0;
@@ -328,8 +319,18 @@
 .virtual-files {
   min-height: 0;
 }
+.directory-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.directory-row small {
+  margin-left: auto;
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
 .virtual-files .file-item {
-  height: 44px;
+  height: 100%;
 }
 .scope-path {
   min-width: 160px;
@@ -368,11 +369,8 @@
   flex: 1;
   margin: 0;
   padding: 12px;
-  font:
-    13px/1.6 "SFMono-Regular",
-    Consolas,
-    monospace;
-  tab-size: 4;
+  font: var(--fs-code)/var(--lh-code) var(--font-mono);
+  tab-size: 2;
   resize: none;
   white-space: pre;
   border: 0;
@@ -402,10 +400,10 @@
   padding: 26px 30px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
 }
 .comparison-setup h2 {
-  font-size: 21px;
+  font-size: var(--fs-xl);
   letter-spacing: -0.03em;
   margin-bottom: 20px;
 }
@@ -551,11 +549,11 @@
   flex-wrap: wrap;
 }
 .setup-checks .check {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .comparison-setup .error {
   margin-top: 12px;
-  border-radius: 5px;
+  border-radius: var(--r-md);
 }
 .setup-actions {
   justify-content: flex-end;

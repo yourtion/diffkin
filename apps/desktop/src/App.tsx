@@ -1,5 +1,6 @@
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- A focusable window splitter uses the ARIA separator widget, not a thematic hr. */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { SCHEMA_VERSION } from "@diffkin/protocol";
 import type {
   ChangeEvent,
   ComparisonManifest,
@@ -11,6 +12,9 @@ import type {
   RepositorySnapshot,
 } from "@diffkin/protocol";
 import { client, desktopAvailable, Generation, message, type DiffkinClient } from "./lib/client";
+import { entryKey, readAnalysis, type Entry } from "./lib/overview";
+import { useReviewCatalog } from "./lib/use-review-catalog";
+import { readReviews, reviewKey, analysisBasis, reviewedEntries } from "./lib/reviews";
 import { FileAnalysisCache } from "./lib/file-analysis-cache";
 import { defaultPreferences } from "./lib/preferences";
 import { usePreferences } from "./lib/use-preferences";
@@ -38,25 +42,6 @@ let nextJob = 0;
 function jobId() {
   return `ui-${Date.now()}-${++nextJob}`;
 }
-function reviewKey(manifest: ComparisonManifest, file: FileSummary, basis: string) {
-  return `${manifest.id}:${file.id}:${file.beforeId}:${file.afterId}:${basis}`;
-}
-function analysisBasis(data: FileAnalysis) {
-  return data.analysis
-    ? `${data.analysis.schemaVersion}:${data.analysis.ruleVersion}`
-    : "metadata-v1";
-}
-function readReviews(): string[] {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem("diffkin.reviews.v1") ?? "[]");
-    return Array.isArray(value)
-      ? value.filter((item): item is string => typeof item === "string").slice(-4096)
-      : [];
-  } catch {
-    return [];
-  }
-}
-
 export function App({
   api = client,
   available = desktopAvailable,
@@ -103,6 +88,7 @@ export function App({
   const [validationOpen, setValidationOpen] = useState(false);
   const [validationMounted, setValidationMounted] = useState(false);
   const [savingReview, setSavingReview] = useState(false);
+  const reviewRequest = useRef<AbortController | null>(null);
   const [manifest, setManifest] = useState<ComparisonManifest | null>(null);
   const [overview, setOverview] = useState(true);
   const overviewTrigger = useRef<HTMLElement | null>(null);
@@ -164,6 +150,7 @@ export function App({
     [api],
   );
   function beginComparisonOperation() {
+    reviewRequest.current?.abort();
     fileGeneration.current.next();
     pageGeneration.current.next();
     cancelOne(captureJob);
@@ -218,6 +205,7 @@ export function App({
     setWorkspaceSession(null);
     setRepositoryId(null);
     setManifest(null);
+    setReviewBases({});
     resetComparisonView();
   }
   function resetComparisonView() {
@@ -225,7 +213,6 @@ export function App({
     setAnalysisReady(false);
     setSelectedFile(null);
     setHistory({ snapshot: "", files: [], index: -1 });
-    setReviewBases({});
     setEvent(null);
     setScope(false);
     setAiPanel(null);
@@ -233,7 +220,16 @@ export function App({
     setCatalogBusy(false);
     setCatalogError(null);
   }
-  async function selectFile(file: FileSummary, snapshot = manifest, fromHistory = false) {
+  const rememberBasis = useCallback((key: string, result: FileAnalysis) => {
+    const basis = analysisBasis(result);
+    setReviewBases((current) => (current[key] === basis ? current : { ...current, [key]: basis }));
+  }, []);
+  async function selectFile(
+    file: FileSummary,
+    snapshot = manifest,
+    fromHistory = false,
+    sourceId = repositoryId,
+  ) {
     if (!snapshot) return;
     setOverview(false);
     if (!fromHistory)
@@ -256,7 +252,10 @@ export function App({
       setData(result);
       setAnalysisReady(true);
       setEvent(result.analysis?.events.find((item) => item.facets.includes("move")) ?? null);
-      setReviewBases((current) => ({ ...current, [file.id]: analysisBasis(result) }));
+      rememberBasis(
+        JSON.stringify([sourceId ?? snapshot.repository, snapshot.id, file.id]),
+        result,
+      );
     };
     const cached = fileCache.get(snapshot.id, file.id);
     if (cached) {
@@ -347,7 +346,7 @@ export function App({
       }));
       setShowCompareSettings(false);
       const next = previousPath && result.files.find((file) => file.path === previousPath);
-      if (next) void selectFile(next, result);
+      if (next) void selectFile(next, result, false, null);
       else {
         cancelOne(fileJob);
         fileGeneration.current.next();
@@ -482,6 +481,7 @@ export function App({
     // A ticket denotes a restore or capture. Switching repository tabs stays within the snapshot.
     if (ticket !== undefined || session.activeSnapshotId !== workspaceSession?.activeSnapshotId) {
       fileCache.clear();
+      setReviewBases({});
       repositoryViews.current.clear();
     } else if (repositoryId && manifest && selectedFile) {
       repositoryViews.current.set(repositoryId, { manifest, file: selectedFile });
@@ -508,7 +508,8 @@ export function App({
     setShowCompareSettings(false);
     if (config) settings.update((current) => ({ ...current, spec: config.spec }));
     setOverview(!detail);
-    if (detail && nextFile && visibleManifest) void selectFile(nextFile, visibleManifest);
+    if (detail && nextFile && visibleManifest)
+      void selectFile(nextFile, visibleManifest, false, selected?.repositoryId);
   }
   function enterWorkspace(session: WorkspaceSession, ticket?: number) {
     if (ticket !== undefined && !captureGeneration.current.isCurrent(ticket)) return;
@@ -576,31 +577,38 @@ export function App({
       }
     }
   }
-  function currentBasis(file: FileSummary, basis: string): EvidenceBasis | null {
-    if (!workspaceSession?.activeSnapshotId || !repositoryId || !manifest) return null;
-    const separator = basis.indexOf(":");
-    return {
-      workspaceSnapshotId: workspaceSession.activeSnapshotId,
-      repositoryId,
-      repositorySnapshotId: manifest.id,
-      fileId: file.id,
-      beforeId: file.beforeId,
-      afterId: file.afterId,
-      schemaVersion: separator < 0 ? 1 : Number(basis.slice(0, separator)),
-      ruleVersion: separator < 0 ? basis : basis.slice(separator + 1),
-    };
-  }
-  async function markReviewed() {
-    if (!manifest || !selectedFile || !data) return;
-    if (workspaceSession && repositoryId) {
-      const expected = currentBasis(selectedFile, analysisBasis(data));
-      if (!expected) return;
-      const wasReviewed = workspaceSession.reviews.some(
-        (record) => record.state === "reviewed" && sameBasis(record.basis, expected),
-      );
-      setSavingReview(true);
-      const generation = captureGeneration.current.ticket();
-      try {
+  async function toggleReview(entry: Entry, loaded?: FileAnalysis) {
+    if (savingReview || capturing || workspaceBusy) return;
+    const { snapshot, repository, file } = entry;
+    const controller = new AbortController();
+    reviewRequest.current = controller;
+    setSavingReview(true);
+    try {
+      const result = loaded ?? (await readAnalysis(entry, api, fileCache, controller.signal));
+      if (controller.signal.aborted) return;
+      const summary = result.file.summary;
+      if (
+        summary.id !== file.id ||
+        summary.beforeId !== file.beforeId ||
+        summary.afterId !== file.afterId
+      )
+        throw new Error("审查依据与当前文件不符");
+      const basis = analysisBasis(result);
+      rememberBasis(entryKey(entry), result);
+      if (workspaceSession?.activeSnapshotId) {
+        const expected: EvidenceBasis = {
+          workspaceSnapshotId: workspaceSession.activeSnapshotId,
+          repositoryId: repository.repositoryId,
+          repositorySnapshotId: snapshot.id,
+          fileId: file.id,
+          beforeId: file.beforeId,
+          afterId: file.afterId,
+          schemaVersion: result.analysis?.schemaVersion ?? SCHEMA_VERSION,
+          ruleVersion: result.analysis?.ruleVersion ?? basis,
+        };
+        const wasReviewed = workspaceSession.reviews.some(
+          (record) => record.state === "reviewed" && sameBasis(record.basis, expected),
+        );
         updateWorkspace(
           await workspaceClient.review(
             workspaceSession.config.id,
@@ -608,26 +616,42 @@ export function App({
             wasReviewed ? "pending" : "reviewed",
           ),
         );
-      } catch (cause) {
-        if (captureGeneration.current.isCurrent(generation)) setError(message(cause));
-      } finally {
-        setSavingReview(false);
+        return;
       }
-      return;
+      const key = reviewKey(snapshot, file, basis);
+      const next = reviews.includes(key)
+        ? reviews.filter((item) => item !== key)
+        : [...reviews, key].slice(-4096);
+      setReviews(next);
+      try {
+        localStorage.setItem("diffkin.reviews.v1", JSON.stringify(next));
+      } catch {
+        setError("审查状态仅保存在当前会话中");
+      }
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(message(cause));
+    } finally {
+      reviewRequest.current = null;
+      setSavingReview(false);
     }
-    const key = reviewKey(manifest, selectedFile, analysisBasis(data));
-    const next = reviews.includes(key)
-      ? reviews.filter((item) => item !== key)
-      : [...reviews, key].slice(-4096);
-    setReviews(next);
-    try {
-      localStorage.setItem("diffkin.reviews.v1", JSON.stringify(next));
-    } catch {
-      /* In-memory review remains usable. */
-    }
+  }
+  function markReviewed() {
+    if (!manifest || !selectedFile || !data || !analysisReady) return;
+    const repository = activeRepository ?? singleRepository[0];
+    if (repository)
+      void toggleReview(
+        { repository, snapshot: manifest, file: selectedFile, directory: "" },
+        data,
+      );
   }
   useEffect(() => {
     function keyboard(e: KeyboardEvent) {
+      if (showPreferences || e.defaultPrevented || e.isComposing) return;
+      if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+        e.preventDefault();
+        setShowPreferences(true);
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === "o") {
         e.preventDefault();
         editComparison(true);
@@ -657,6 +681,18 @@ export function App({
         (e.target.closest("input, textarea, select, .cm-editor") || e.target.isContentEditable)
       )
         return;
+      if (
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.shiftKey ||
+        (e.repeat && e.key === "e") ||
+        aiPanel
+      )
+        return;
+      if (e.key === "Escape") returnToOverview();
+      if (e.key === "e") markReviewed();
+      if (e.key === "n") void nextUnreviewed();
       if ((e.key === "j" || e.key === "k") && visibleFiles.length) {
         e.preventDefault();
         const index = visibleFiles.findIndex((file) => file.id === selectedFile?.id);
@@ -672,25 +708,13 @@ export function App({
   });
   useEffect(
     () => () => {
+      reviewRequest.current?.abort();
       cancelOne(captureJob);
       cancelOne(fileJob);
     },
     [cancelOne],
   );
 
-  const isReviewed = (file: FileSummary) => {
-    if (!manifest || !reviewBases[file.id]) return false;
-    if (workspaceSession) {
-      const basis = currentBasis(file, reviewBases[file.id]);
-      return (
-        !!basis &&
-        workspaceSession.reviews.some(
-          (record) => record.state === "reviewed" && sameBasis(record.basis, basis),
-        )
-      );
-    }
-    return reviews.includes(reviewKey(manifest, file, reviewBases[file.id]));
-  };
   const activeWorkspace = workspaceSession?.snapshots.find(
     (item) => item.id === workspaceSession.activeSnapshotId,
   );
@@ -714,6 +738,32 @@ export function App({
     [manifest, appliedSpec],
   );
   const overviewRepos = activeWorkspace?.repositories ?? singleRepository;
+  const catalog = useReviewCatalog(overviewRepos, api, manifest);
+  const checkedKeys = useMemo(
+    () =>
+      reviewedEntries(
+        catalog.entries,
+        workspaceSession?.reviews,
+        workspaceSession?.activeSnapshotId,
+        reviews,
+        reviewBases,
+      ),
+    [
+      catalog.entries,
+      workspaceSession?.reviews,
+      workspaceSession?.activeSnapshotId,
+      reviews,
+      reviewBases,
+    ],
+  );
+  const checked = useCallback((entry: Entry) => checkedKeys.has(entryKey(entry)), [checkedKeys]);
+  const isReviewed = useCallback(
+    (file: FileSummary) =>
+      !!manifest &&
+      checkedKeys.has(JSON.stringify([repositoryId ?? manifest.repository, manifest.id, file.id])),
+    [checkedKeys, repositoryId, manifest],
+  );
+  const progress = `已审查 ${checkedKeys.size}/${catalog.total}`;
   const setupVisible =
     !validationOpen &&
     workspacePage === "review" &&
@@ -735,6 +785,7 @@ export function App({
   return (
     <main
       className="app-shell review-shell"
+      data-density={view.comfortable ? "comfortable" : "compact"}
       style={{ "--navigation-width": `${navigationWidth}px` } as CSSProperties}
     >
       <header className="app-header">
@@ -747,10 +798,7 @@ export function App({
         </div>
         <div className="header-actions">
           <button
-            aria-pressed={
-              !validationOpen &&
-              (workspacePage !== "review" || (!!workspaceSession && !setupVisible))
-            }
+            aria-pressed={!validationOpen && workspacePage === "home"}
             disabled={workspaceBusy || capturing}
             onClick={() => {
               setValidationOpen(false);
@@ -758,11 +806,18 @@ export function App({
               setWorkspacePage("home");
             }}
           >
-            工作区
+            首页
           </button>
-          {manifest && workspacePage === "home" && !validationOpen && (
-            <button onClick={() => setWorkspacePage("review")}>继续当前审查</button>
-          )}
+          <button
+            aria-pressed={!validationOpen && workspacePage === "review"}
+            disabled={(!manifest && !activeWorkspace) || workspaceBusy || capturing}
+            onClick={() => {
+              setValidationOpen(false);
+              setWorkspacePage("review");
+            }}
+          >
+            审查
+          </button>
           <button
             aria-pressed={validationOpen}
             disabled={!available || workspaceBusy || capturing}
@@ -774,7 +829,8 @@ export function App({
             验证
           </button>
           <button
-            aria-pressed={showPreferences}
+            aria-haspopup="dialog"
+            aria-expanded={showPreferences}
             onClick={() => setShowPreferences(!showPreferences)}
           >
             {settings.failure ? "设置 · 未保存" : "设置"}
@@ -881,6 +937,7 @@ export function App({
             {(!workspaceSession || !overview) && sources?.map((side) => side.name).join(" → ")}
             {!workspaceSession && appliedSpec?.pathScope && ` · ${appliedSpec.pathScope}`}
           </code>
+          <span className="review-progress">{progress}</span>
           {workspaceSession && overview && (
             <button
               disabled={capturing || workspaceBusy}
@@ -1020,6 +1077,13 @@ export function App({
           key={activeWorkspace?.workspaceId ?? manifest?.id}
           api={api}
           cache={fileCache}
+          catalog={catalog}
+          review={{
+            checked,
+            rememberBasis,
+            toggle: toggleReview,
+            busy: savingReview || capturing || workspaceBusy,
+          }}
           headingRef={overviewHeading}
           workspaceId={workspaceSession?.config.id ?? null}
           aiSettingsOpen={showPreferences}
@@ -1361,9 +1425,7 @@ export function App({
                 : "就绪"}
         </span>
         <span>
-          {manifest && !overview && reviewing
-            ? `${manifest.files.filter(isReviewed).length} / ${manifest.totalFiles} 已审查 · `
-            : ""}
+          {(reviewing || overviewVisible) && catalog.total > 0 ? `${progress} · ` : ""}
           本机比较 · AI 按需发送
         </span>
       </footer>

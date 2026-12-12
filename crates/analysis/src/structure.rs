@@ -16,7 +16,7 @@ mod language_renames;
 #[path = "language_syntax.rs"]
 mod language_syntax;
 
-pub const RULE_VERSION: &str = "syntax-v2";
+pub use diffkin_domain::RULE_VERSION;
 const MAX_NODES: usize = 100_000;
 const STRUCTURE_BUDGET: Duration = Duration::from_secs(1);
 

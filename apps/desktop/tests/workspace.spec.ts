@@ -566,11 +566,14 @@ test("switching repositories resumes a file past the first page within the same 
   await filter.fill("src/late.ts");
   await page.getByRole("button", { name: "src/late.ts", exact: true }).click();
   await expect(page.locator(".file-heading h2")).toHaveText("src/late.ts");
+  await page.getByRole("button", { name: "标记已审查", exact: true }).click();
+  await expect(page.locator(".review-progress")).toHaveText("已审查 1/202");
   await tabs.getByRole("button", { name: /API/ }).click();
   await expect(page.locator(".file-heading h2")).toHaveText("src/shared.ts");
   await tabs.getByRole("button", { name: /SDK/ }).click();
   await expect(page.locator(".file-heading h2")).toHaveText("src/late.ts");
   await expect(page.locator(".file-item.selected")).toHaveAccessibleName("src/late.ts");
+  await expect(page.getByRole("button", { name: "✓ 已审查此版本", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "刷新工作区" }).click();
   await expect(page.locator(".merge-host")).toContainText("value1 = 2");
 });
@@ -677,4 +680,25 @@ test("starting an audit allows adding another repository while retaining the ini
   await expect(page.getByLabel("仓库 2 路径", { exact: true })).toBeEmpty();
   await page.getByRole("button", { name: "返回比较设置" }).click();
   await expect(page.getByLabel("Git 仓库路径")).toHaveValue("/projects/api");
+});
+
+test("reading progress isolates matching paths in two repositories and survives restore", async ({
+  page,
+}) => {
+  await bridge(page);
+  await capture(page, false);
+  await page.getByRole("button", { name: "连续阅读", exact: true }).click();
+  const sdk = page.getByRole("checkbox", { name: "审查 SDK / src/shared.ts" });
+  await expect(sdk).toBeEnabled();
+  await sdk.check();
+  const progress = page.locator(".review-progress");
+  await expect(progress).toHaveText("已审查 1/2");
+  await expect(page.locator(".reading-excerpt").first().getByRole("checkbox")).not.toBeChecked();
+  await page.reload();
+  await page.getByRole("list", { name: "已保存工作区" }).getByRole("button").click();
+  await expect(progress).toHaveText("已审查 1/2");
+  await expect(sdk).toBeChecked();
+  await page.getByRole("button", { name: "刷新工作区" }).click();
+  await expect(progress).toHaveText("已审查 0/2");
+  await expect(sdk).not.toBeChecked();
 });

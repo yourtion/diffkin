@@ -7,7 +7,9 @@ import {
   useState,
   type Ref,
 } from "react";
-import type { ComparisonManifest, FileStatus, RepositorySnapshot } from "@diffkin/protocol";
+import type { useReviewCatalog } from "../lib/use-review-catalog";
+import type { ReviewControls } from "../lib/reviews";
+import type { FileStatus, RepositorySnapshot } from "@diffkin/protocol";
 import { message, type DiffkinClient } from "../lib/client";
 import type { FileAnalysisCache } from "../lib/file-analysis-cache";
 import { CaptureNotices } from "./CaptureNotices";
@@ -20,6 +22,11 @@ import { OverviewAI } from "./OverviewAI";
 
 type View = "areas" | "read" | "files";
 type Scope = { repository: string; directory: string };
+const order: FileStatus[] = ["added", "modified", "deleted", "renamed", "type-changed", "conflict"];
+const ordered = (counts: Map<FileStatus, number>) =>
+  Array.from(counts).sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
+const readingSize = 6;
+const indexSize = 30;
 const all: Scope = { repository: "", directory: "" };
 type ReadingPosition = {
   scope: Scope;
@@ -64,6 +71,8 @@ function readPosition(key: string | null): ReadingPosition {
 }
 
 export function ChangeOverview({
+  catalog,
+  review,
   headingRef,
   repositories,
   title,
@@ -75,6 +84,8 @@ export function ChangeOverview({
   workspaceId,
   aiSettingsOpen,
 }: {
+  catalog: ReturnType<typeof useReviewCatalog>;
+  review: ReviewControls;
   headingRef: Ref<HTMLHeadingElement>;
   repositories: RepositorySnapshot[];
   title: string;
@@ -86,9 +97,7 @@ export function ChangeOverview({
   onFile: (entry: Entry) => void;
   onUnavailable: (repo: RepositorySnapshot) => void;
 }) {
-  const [catalogs, setCatalogs] = useState<Record<string, ComparisonManifest>>({});
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [attempt, setAttempt] = useState(0);
+  const { entries, total, errors, catalogs, retry } = catalog;
   const storageKey = workspaceId ? `diffkin.review-position.${workspaceId}` : null;
   const [initial] = useState(() => readPosition(storageKey));
   const [scope, setScope] = useState(initial.scope);
@@ -97,6 +106,7 @@ export function ChangeOverview({
     : "";
   const directory = repository === scope.repository ? scope.directory : "";
   const [status, setStatus] = useState(initial.status);
+  const [reviewFilter, setReviewFilter] = useState("");
   const [query, setQuery] = useState(initial.query);
   const [mode, setMode] = useState(initial.mode);
   const reading = mode === "read";
@@ -149,11 +159,12 @@ export function ChangeOverview({
   function clearScope() {
     choose(all);
     setStatus("");
+    setReviewFilter("");
     setQuery("");
   }
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || aiSettingsOpen) return;
     const focusSearch = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "p") {
         event.preventDefault();
@@ -162,50 +173,7 @@ export function ChangeOverview({
     };
     window.addEventListener("keydown", focusSearch);
     return () => window.removeEventListener("keydown", focusSearch);
-  }, [visible]);
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      for (const repo of repositories) {
-        const snapshot = repo.manifest;
-        if (!snapshot || snapshot.files.length >= snapshot.totalFiles) continue;
-        try {
-          const catalog = await api.catalog(snapshot.id);
-          if (!active) return;
-          if (catalog.id !== snapshot.id || catalog.files.length !== snapshot.totalFiles)
-            throw new Error("清单不完整");
-          setCatalogs((current) => ({ ...current, [repo.repositoryId]: catalog }));
-        } catch (cause) {
-          if (!active) return;
-          setErrors((current) => ({ ...current, [snapshot.id]: message(cause) }));
-        }
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [repositories, api, attempt]);
-  const entries = useMemo(
-    () =>
-      repositories.flatMap((repo) => {
-        const catalog = catalogs[repo.repositoryId];
-        const snapshot =
-          catalog?.id === repo.manifest?.id ? (catalog ?? repo.manifest) : repo.manifest;
-        return snapshot
-          ? snapshot.files.map((file) => ({
-              repository: repo,
-              snapshot,
-              file,
-              directory: file.path.includes("/")
-                ? file.path.slice(0, file.path.lastIndexOf("/"))
-                : ".",
-            }))
-          : [];
-      }),
-    [repositories, catalogs],
-  );
-  const total = repositories.reduce((sum, repo) => sum + (repo.manifest?.totalFiles ?? 0), 0);
+  }, [visible, aiSettingsOpen]);
   const scoped = useMemo(
     () => entries.filter((item) => !repository || item.repository.repositoryId === repository),
     [entries, repository],
@@ -221,33 +189,44 @@ export function ChangeOverview({
       counts.set(item.file.status, (counts.get(item.file.status) ?? 0) + 1);
     return counts;
   }, [scoped]);
+  const checked = review.checked;
+  const filterByReview = reviewFilter ? checked : null;
   const matches = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
-    return scoped.filter(
-      ({ file, directory: area }) =>
+    return scoped.filter((entry) => {
+      const { file, directory: area } = entry;
+      return (
+        (!filterByReview || filterByReview(entry) === (reviewFilter === "reviewed")) &&
         (!status || file.status === status) &&
         (!directory || area === directory) &&
         (!needle ||
           file.path.toLocaleLowerCase().includes(needle) ||
-          file.oldPath?.toLocaleLowerCase().includes(needle)),
-    );
-  }, [scoped, status, directory, query]);
+          file.oldPath?.toLocaleLowerCase().includes(needle))
+      );
+    });
+  }, [scoped, status, directory, query, filterByReview, reviewFilter]);
   const groups = useMemo(() => {
     const groups = new Map<
       string,
-      { entry: Entry; count: number; statuses: Map<FileStatus, number> }
+      { entry: Entry; count: number; reviewed: number; statuses: Map<FileStatus, number> }
     >();
     for (const entry of matches) {
       const key = JSON.stringify([entry.repository.repositoryId, entry.directory]);
-      const group = groups.get(key) ?? { entry, count: 0, statuses: new Map<FileStatus, number>() };
+      const group = groups.get(key) ?? {
+        entry,
+        count: 0,
+        reviewed: 0,
+        statuses: new Map<FileStatus, number>(),
+      };
       group.count++;
+      if (checked(entry)) group.reviewed++;
       group.statuses.set(entry.file.status, (group.statuses.get(entry.file.status) ?? 0) + 1);
       groups.set(key, group);
     }
     return [...groups.values()].sort((a, b) => b.count - a.count);
-  }, [matches]);
+  }, [matches, checked]);
   const resultCount = mode === "areas" ? groups.length : matches.length;
-  const size = reading ? 6 : 30;
+  const size = reading ? readingSize : indexSize;
   const page = Math.min(requestedPage, Math.max(0, Math.ceil(resultCount / size) - 1));
   const shown = useMemo(() => matches.slice(page * size, (page + 1) * size), [matches, page, size]);
   const areaPage = useMemo(
@@ -269,6 +248,7 @@ export function ChangeOverview({
     ...(selectedRepo ? [comparisonRefs[repositories.indexOf(selectedRepo)]] : comparisonRefs),
     directory || "全部目录",
     status ? statusNames[status] : "全部类型",
+    reviewFilter && (reviewFilter === "reviewed" ? "已审查" : "未审查"),
     query && "路径搜索 " + query,
     entries.length < total && "当前仅包含部分清单",
   ]
@@ -280,14 +260,87 @@ export function ChangeOverview({
     status,
     query,
     entries.length,
+    reviewFilter,
+    reviewFilter && matches.map(entryKey),
     repositories.map((repo) => repo.manifest?.id),
   ]);
   const selectedBlock =
     ai && ai !== "summary" && matches.some((entry) => entryKey(entry) === entryKey(ai.entry))
       ? ai
       : null;
-  const showSidebar =
-    visible && !aiSettingsOpen && matches.length > 0 && (ai === "summary" || !!selectedBlock);
+  const hasSidebar = visible && matches.length > 0 && (ai === "summary" || !!selectedBlock);
+  const showSidebar = hasSidebar && !aiSettingsOpen;
+  const [focusRequest, setFocusRequest] = useState<{
+    offset: number;
+    block: ScrollLogicalPosition;
+  } | null>(null);
+  function focusFile(index: number) {
+    if (index < 0 || index >= matches.length) return;
+    const pageSize = mode === "areas" ? readingSize : size;
+    if (mode === "areas") setMode("read");
+    setPage(Math.floor(index / pageSize));
+    setFocusRequest({ offset: index % pageSize, block: mode === "files" ? "nearest" : "start" });
+  }
+  useLayoutEffect(() => {
+    if (!focusRequest) return;
+    const row =
+      content.current?.querySelectorAll<HTMLElement>("[data-review-row]")[focusRequest.offset];
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: focusRequest.block });
+  }, [focusRequest]);
+  const firstPending = useMemo(
+    () => matches.findIndex((entry) => !checked(entry)),
+    [matches, checked],
+  );
+  useEffect(() => {
+    if (!visible || aiSettingsOpen || hasSidebar || mode === "areas") return;
+    function navigate(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey ||
+        !["j", "k", "n", "e", "Enter"].includes(event.key)
+      )
+        return;
+      const target = event.target;
+      if (
+        !(target instanceof HTMLElement) ||
+        target.isContentEditable ||
+        target.closest('input:not([type="checkbox"]), select, textarea, dialog')
+      )
+        return;
+      const reader = content.current;
+      if (!reader) return;
+      const rows = Array.from(reader.querySelectorAll<HTMLElement>("[data-review-row]"));
+      const bounds = reader.getBoundingClientRect();
+      const inView = rows.filter((row) => {
+        const rect = row.getBoundingClientRect();
+        return rect.bottom > bounds.top && rect.top < bounds.bottom;
+      });
+      const row = inView.find((item) => item.contains(target)) ?? inView[0];
+      if (!row) return;
+      const index = page * size + rows.indexOf(row);
+      if (event.key === "Enter") {
+        if (target === row) {
+          event.preventDefault();
+          onFile(matches[index]);
+        }
+        return;
+      }
+      event.preventDefault();
+      if (event.key === "e") {
+        if (!event.repeat) row.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+      } else if (event.key === "n") {
+        const next = matches.findIndex((entry, i) => i > index && !checked(entry));
+        focusFile(next < 0 ? firstPending : next);
+      } else focusFile(index + (event.key === "j" ? 1 : -1));
+    }
+    window.addEventListener("keydown", navigate);
+    return () => window.removeEventListener("keydown", navigate);
+  });
   useLayoutEffect(() => {
     if (visible && content.current && !restoreScroll.current)
       content.current.scrollTop = scroll.current;
@@ -312,7 +365,7 @@ export function ChangeOverview({
   return (
     <section className="change-overview" aria-label="变更总览" hidden={!visible}>
       <div className="overview-body">
-        <header className="overview-heading">
+        <header className={reading ? "overview-heading reading-heading" : "overview-heading"}>
           <div>
             <p title={comparisonRefs.join("\n")}>
               {comparisonRefs.length === 1
@@ -323,7 +376,7 @@ export function ChangeOverview({
               变更总览
             </h2>
           </div>
-          {multi && (
+          {multi && !reading && (
             <details className="overview-directions">
               <summary>比较方向</summary>
               <ul>
@@ -332,6 +385,17 @@ export function ChangeOverview({
                 ))}
               </ul>
             </details>
+          )}
+          {mode === "areas" && firstPending >= 0 && (
+            <button
+              className="primary"
+              onClick={() => {
+                setAi(null);
+                focusFile(firstPending);
+              }}
+            >
+              开始审查 →
+            </button>
           )}
           <div className="overview-total">
             <strong>{total.toLocaleString()}</strong>
@@ -354,17 +418,10 @@ export function ChangeOverview({
             )}
             {repo.manifest &&
               errors[repo.manifest.id] &&
-              catalogs[repo.repositoryId]?.id !== repo.manifest.id && (
+              catalogs[repo.manifest.id]?.files.length !== repo.manifest.totalFiles && (
                 <p role="alert">
                   {repo.label} 清单读取失败 · {errors[repo.manifest.id]}{" "}
-                  <button
-                    onClick={() => {
-                      setErrors({});
-                      setAttempt((n) => n + 1);
-                    }}
-                  >
-                    重试
-                  </button>
+                  <button onClick={retry}>重试</button>
                 </p>
               )}
           </div>
@@ -374,11 +431,11 @@ export function ChangeOverview({
             清单覆盖 {entries.length} / {total} 个文件，以下分布按已读取的路径统计。
           </p>
         )}
-        <div className={`overview-grid${showSidebar ? " with-ai" : ""}`}>
+        <div className={`overview-grid${hasSidebar ? " with-ai" : ""}`}>
           <aside className="overview-scope" aria-label="变更范围">
             <nav className="scope-nav" aria-label="审查范围">
               <button
-                aria-pressed={!repository && !directory && !status && !query}
+                aria-pressed={!repository && !directory && !status && !query && !reviewFilter}
                 onClick={clearScope}
               >
                 <span>全部变更</span>
@@ -399,12 +456,12 @@ export function ChangeOverview({
             </nav>
             <h3>变更分布</h3>
             <div className="status-strip" aria-hidden="true">
-              {Array.from(counts, ([kind, count]) => (
+              {ordered(counts).map(([kind, count]) => (
                 <i key={kind} className={kind} style={{ flex: count }} />
               ))}
             </div>
             <div className="status-filters">
-              {Array.from(counts, ([kind, count]) => (
+              {ordered(counts).map(([kind, count]) => (
                 <button
                   key={kind}
                   aria-pressed={status === kind}
@@ -420,6 +477,22 @@ export function ChangeOverview({
                 </button>
               ))}
             </div>
+            <label>
+              审查状态
+              <select
+                value={reviewFilter}
+                onChange={(e) => {
+                  setReviewFilter(e.target.value);
+                  setAi(null);
+                  setPage(0);
+                  if (content.current) content.current.scrollTop = 0;
+                }}
+              >
+                <option value="">全部状态</option>
+                <option value="pending">未审查</option>
+                <option value="reviewed">已审查</option>
+              </select>
+            </label>
             {(!multi || selectedRepo) && areas.length > 0 && (
               <label>
                 受影响目录
@@ -492,7 +565,7 @@ export function ChangeOverview({
               <span>
                 {matches.length} 个文件{status && ` · ${statusNames[status]}`}
               </span>
-              {selectedRepo?.manifest && (
+              {multi && selectedRepo?.manifest && (
                 <code>
                   {(
                     selectedRepo.revisions ?? [
@@ -522,7 +595,7 @@ export function ChangeOverview({
               </p>
             ) : mode === "areas" ? (
               <ul className="impact-groups">
-                {areaPage.map(({ entry, count, statuses }) => (
+                {areaPage.map(({ entry, count, statuses, reviewed }) => (
                   <li key={entryKey(entry)}>
                     <button
                       onClick={() =>
@@ -540,14 +613,16 @@ export function ChangeOverview({
                         <strong>{entry.directory === "." ? "根目录" : entry.directory}</strong>
                       </span>
                       <span className="group-mix">
-                        {Array.from(statuses, ([kind, n]) => (
+                        {ordered(statuses).map(([kind, n]) => (
                           <span className="index-status" key={kind}>
                             <i className={kind} />
                             {statusNames[kind]} {n}
                           </span>
                         ))}
                       </span>
-                      <b>{count} 个文件 →</b>
+                      <b>
+                        {count} 个文件 · 已审查 {reviewed}/{count} ›
+                      </b>
                     </button>
                   </li>
                 ))}
@@ -560,13 +635,22 @@ export function ChangeOverview({
                 onExplain={showAi}
                 onReady={applyScroll}
                 entries={shown}
+                review={review}
+                multi={multi}
                 cache={cache}
                 api={api}
               />
             ) : (
               <ul className="overview-index">
                 {shown.map((entry) => (
-                  <li key={entryKey(entry)}>
+                  <li data-review-row tabIndex={-1} key={entryKey(entry)}>
+                    <input
+                      type="checkbox"
+                      aria-label={`审查 ${multi ? entry.repository.label + " / " : ""}${entry.file.path}`}
+                      checked={review.checked(entry)}
+                      disabled={review.busy}
+                      onChange={() => review.toggle(entry)}
+                    />
                     <button
                       className="overview-file"
                       aria-label={`对照 ${multi ? entry.repository.label + " / " : ""}${entry.file.path}`}

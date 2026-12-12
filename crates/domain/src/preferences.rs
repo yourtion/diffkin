@@ -15,6 +15,10 @@ pub struct ViewPreferences {
     pub layout: DiffLayout,
     pub fold_formats: bool,
     pub collapse_unchanged: bool,
+    /// Omitted values retain the compact default for existing settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub comfortable: Option<bool>,
 }
 
 /// UI preferences only. Loading this record does not open a repository or authorize a command.

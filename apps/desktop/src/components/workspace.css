@@ -22,7 +22,7 @@
   margin: 9px 0;
 }
 .workspace-actions label {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .repository-configs {
   display: grid;
@@ -31,11 +31,11 @@
 .repository-config {
   margin: 0;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--r-md);
   padding: 8px;
 }
 .repository-config legend {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .repository-config input {
@@ -48,7 +48,7 @@
 .manual-relations {
   border-top: 1px solid var(--line);
   padding-top: 10px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .manual-relations p {
   overflow-wrap: anywhere;
@@ -68,12 +68,12 @@
   white-space: nowrap;
 }
 .workspace-tabs button[aria-pressed="true"] {
-  color: var(--accent);
+  color: var(--on-tint);
   background: var(--tint);
   border-color: var(--accent);
 }
 .workspace-tabs .repository-error {
-  color: #a33d36;
+  color: var(--danger);
 }
 .workspace-tabs small {
   margin-left: 7px;
@@ -101,7 +101,7 @@
 .header-actions button[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--tint);
-  color: var(--accent);
+  color: var(--on-tint);
 }
 
 .workspace-home {
@@ -135,7 +135,7 @@
 }
 .workspace-home li strong {
   overflow-wrap: anywhere;
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 .workspace-home li span,
 .workspace-home > p {
@@ -156,7 +156,7 @@
   padding: 34px max(24px, calc((100% - 900px) / 2));
 }
 .workspace-editor .workspace-manager-heading h2 {
-  font-size: 20px;
+  font-size: var(--fs-xl);
 }
 .workspace-editor .repository-config {
   background: var(--surface);
@@ -166,7 +166,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .workspace-editor .workspace-actions {
   margin: 16px 0;

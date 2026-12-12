@@ -114,8 +114,9 @@ export function DiffViewer({
       search({ top: true }),
       formatFolding,
       EditorView.theme({
-        "&": { fontSize: "13px" },
-        ".cm-content": { fontFamily: "'SFMono-Regular', Consolas, monospace" },
+        "&": { fontSize: "var(--fs-code)" },
+        ".cm-content": { fontFamily: "var(--font-mono)", tabSize: "2" },
+        ".cm-scroller, .cm-line": { lineHeight: "var(--lh-code)" },
         ".cm-scroller": { overflowX: "auto" },
       }),
     ];

@@ -71,7 +71,7 @@ pub fn file_rule_version(file: &diffkin_domain::FrozenFile) -> &'static str {
             file.after.as_deref().unwrap_or(""),
         );
     if metadata {
-        "metadata-v1"
+        diffkin_domain::METADATA_RULE_VERSION
     } else {
         diffkin_analysis::RULE_VERSION
     }

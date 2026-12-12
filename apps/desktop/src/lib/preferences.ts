@@ -52,7 +52,13 @@ export function parsePreferences(value: unknown): AppPreferences | null {
     !saved.recent.every((path) => text(path, 4096)) ||
     !view ||
     typeof view !== "object" ||
-    !exactFields(view, ["layout", "foldFormats", "collapseUnchanged"]) ||
+    !exactFields(view, [
+      "layout",
+      "foldFormats",
+      "collapseUnchanged",
+      ...(Object.hasOwn(view, "comfortable") ? ["comfortable"] : []),
+    ]) ||
+    !(view.comfortable === undefined || typeof view.comfortable === "boolean") ||
     !["split", "unified"].includes(view.layout) ||
     typeof view.foldFormats !== "boolean" ||
     typeof view.collapseUnchanged !== "boolean"
@@ -74,6 +80,7 @@ export function parsePreferences(value: unknown): AppPreferences | null {
       layout: view.layout,
       foldFormats: view.foldFormats,
       collapseUnchanged: view.collapseUnchanged,
+      ...(view.comfortable !== undefined ? { comfortable: view.comfortable } : {}),
     },
   };
   return new TextEncoder().encode(JSON.stringify(parsed)).length <= 64 * 1024 ? parsed : null;
