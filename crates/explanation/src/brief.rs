@@ -54,6 +54,7 @@ fn check(cancel: &AtomicBool) -> Result<(), RepositoryError> {
 
 #[derive(Default)]
 struct Draft {
+    references: String,
     paths: BTreeMap<u32, String>,
     edits: Vec<Value>,
     evidence: HashSet<Location>,
@@ -69,8 +70,9 @@ impl Draft {
             return Err(invalid("超过 32 批，请缩小目录或文件范围后重新预览"));
         }
         let context = format!(
-            r#"{{{},"files":{},"edits":{}}}"#,
+            r#"{{{}{},"files":{},"edits":{}}}"#,
             prepared.shared,
+            self.references,
             json!(self.paths),
             json!(self.edits)
         );
@@ -301,11 +303,6 @@ pub fn prepare(
             if maps.is_empty() {
                 prepared.shared.clone_from(&intent);
             }
-            if let Some(items) = refs.get(&group.0) {
-                prepared
-                    .shared
-                    .push_str(&format!(r#","references":{}"#, json!(items)));
-            }
             previous = Some(group);
         }
         let fixed = prepared.options.template.len() + prepared.shared.len() + 64;
@@ -353,6 +350,15 @@ pub fn prepare(
                     &line.text[offset..end]
                 ]);
                 let bytes = edit.to_string().len() + 1;
+                if draft.edits.is_empty() {
+                    if let Some(items) = refs.get(&prepared.options.sources[index].snapshot_id) {
+                        draft.references = format!(r#","references":{}"#, json!(items));
+                        draft.size += draft.references.len();
+                        if !prepared.options.repeat_context {
+                            refs.remove(&prepared.options.sources[index].snapshot_id);
+                        }
+                    }
+                }
                 if fixed
                     + draft.size
                     + bytes
@@ -363,7 +369,11 @@ pub fn prepare(
                     }
                     > CONTEXT_BYTES
                 {
+                    if draft.edits.is_empty() {
+                        return Err(invalid("上下文和差异超出预算，请缩小范围"));
+                    }
                     draft.finish(&mut prepared)?;
+                    continue;
                 }
                 if fixed + bytes + path_bytes > CONTEXT_BYTES {
                     return Err(invalid("单条路径和差异片段超出预览预算"));
@@ -525,6 +535,7 @@ mod tests {
             by_module: false,
             by_dependency: false,
             reuse_profile: None,
+            repeat_context: false,
             context: vec![],
             sources: vec![BriefSource {
                 snapshot_id: "test".into(),
@@ -738,8 +749,8 @@ mod tests {
             let body=match (responses,streaming) {
                 (false,false)=>json!({"choices":[{"finish_reason":"stop","message":{"content":answer.to_string()}}]}).to_string(),
                 (true,false)=>json!({"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":answer.to_string()}]}]}).to_string(),
-                (true,true)=>format!("event: response.output_text.delta\r\ndata: {}\r\n\r\ndata: {}\n\n",json!({"type":"response.output_text.delta","delta":answer.to_string()}),json!({"type":"response.completed","response":{"status":"completed","usage":{"input_tokens_details":{"cached_tokens":64}}}})),
-                (false,true)=>format!("data: {}\n\ndata: [DONE]\n\n",json!({"choices":[{"delta":{"content":answer.to_string(),"reasoning_content":"private"},"finish_reason":"stop"}],"usage":{"prompt_tokens_details":{"cached_tokens":64}}})),
+                (true,true)=>format!("event: response.output_text.delta\r\ndata: {}\r\n\r\ndata: {}\n\n",json!({"type":"response.output_text.delta","delta":answer.to_string()}),json!({"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":321,"output_tokens":42,"input_tokens_details":{"cached_tokens":64}}}})),
+                (false,true)=>format!("data: {}\n\ndata: [DONE]\n\n",json!({"choices":[{"delta":{"content":answer.to_string(),"reasoning_content":"private"},"finish_reason":"stop"}],"usage":{"prompt_tokens":321,"completion_tokens":42,"prompt_tokens_details":{"cached_tokens":64}}})),
             };
             write!(
                 stream,
@@ -771,6 +782,7 @@ mod tests {
         if streaming {
             let events = events.into_inner();
             assert!(events.contains(&json!({"cached":64})));
+            assert!(events.contains(&json!({"inputTokens":321,"outputTokens":42})));
             assert!(events.iter().any(|e| e["delta"].is_string()));
             assert!(!json!(events).to_string().contains("private"));
         }

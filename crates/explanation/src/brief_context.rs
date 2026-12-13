@@ -122,3 +122,38 @@ fn context_is_local_and_not_evidence() {
     assert!(!preview.preview.batches[1].prompt.contains("REFERENCE_ONLY"));
     assert!(preview.evidence[0].iter().all(|loc| loc.0 == 0));
 }
+
+#[test]
+fn repeated_context_is_opt_in_even_when_one_file_spans_batches() {
+    for repeat in [false, true] {
+        let mut opts = tests::options();
+        opts.repeat_context = repeat;
+        let mut doc = opts.sources[0].clone();
+        doc.file_id = "doc".into();
+        opts.context.push(doc);
+        let large = "short change\n".repeat(3000);
+        let preview = prepare(
+            opts,
+            |s| {
+                let mut file = tests::sample(if s.file_id == "doc" {
+                    "REFERENCE_ONLY"
+                } else {
+                    &large
+                });
+                std::sync::Arc::get_mut(&mut file).unwrap().file.summary.id = s.file_id.clone();
+                Ok(file)
+            },
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(preview.preview.batches.len() > 1);
+        for (i, batch) in preview.preview.batches.iter().enumerate() {
+            assert_eq!(batch.prompt.contains("REFERENCE_ONLY"), repeat || i == 0);
+            assert!(batch.prompt.len() <= CONTEXT_BYTES);
+        }
+        assert_eq!(
+            preview.evidence.iter().map(|e| e.len()).sum::<usize>(),
+            3001
+        );
+    }
+}

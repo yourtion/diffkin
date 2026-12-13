@@ -3,7 +3,7 @@ import type { BriefPreview, BriefAnswer, ExplanationProvider } from "@diffkin/pr
 import { message, type DiffkinClient } from "../lib/client";
 import type { Entry } from "../lib/overview";
 import type { FileAnalysisCache } from "../lib/file-analysis-cache";
-import { explanationClient } from "../lib/explanation-client";
+import { explanationClient, type ModelProgress } from "../lib/explanation-client";
 import { aiSettings, providerNames, rememberSettings } from "../lib/local-ai";
 import { savedPrompt } from "../lib/prompts";
 import { ApiFields, useApiConnection } from "./ApiFields";
@@ -35,9 +35,25 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
   const [grouping, setGrouping] = useState<"size" | "directory" | "dependencies">("size");
   const byModule = grouping === "directory";
   const byDependency = grouping === "dependencies";
+  const [repeatContext, setRepeatContext] = useState(false);
   const [reuse, setReuse] = useState(false);
   const [cacheStatus, setCacheStatus] = useState("");
 
+  const [tokens, setTokens] = useState<Record<string, [number, number]>>({});
+  function record(key: string, { inputTokens, outputTokens }: ModelProgress) {
+    if (inputTokens !== undefined && outputTokens !== undefined)
+      setTokens((prev) => ({ ...prev, [key]: [inputTokens, outputTokens] }));
+  }
+  function cost(key: string) {
+    const t = tokens[key];
+    return (
+      t && (
+        <span data-usage={key} data-input={t[0]} data-output={t[1]}>
+          输入 {t[0]} · 输出 {t[1]} token ·{" "}
+        </span>
+      )
+    );
+  }
   const [usage, setUsage] = useState<Record<number, number>>({});
   const [intent, setIntent] = useState("");
   const [template, setTemplate] = useState(() => savedPrompt("brief"));
@@ -69,6 +85,7 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
     setRollup(null);
     setSummary(null);
     setUsage({});
+    setTokens({});
     setResults({});
     setError("");
     setExpanded("");
@@ -100,6 +117,7 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
           byModule,
           byDependency,
           reuseProfile: byDependency && reuse && http ? (connection.profile?.id ?? null) : null,
+          repeatContext,
           context: rows
             .filter((row) => row.context)
             .map(({ entry }) => ({ snapshotId: entry.snapshot.id, fileId: entry.file.id })),
@@ -159,7 +177,12 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
       const answer = await explanationClient.briefRun(
         { preparedId: rollup.id, batch: 0, connection: http ? connection.request : null },
         id,
-        onProgress,
+        (event) => {
+          if (current.current === id) {
+            record("summary", event);
+            onProgress(event);
+          }
+        },
       );
       if (current.current === id) setSummary(answer);
     } catch (e) {
@@ -194,8 +217,10 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
         result = await explanationClient.briefRun(
           { preparedId: preview.id, batch: index, connection: http ? connection.request : null },
           id,
-          ({ delta, cached }) => {
+          (event) => {
+            const { delta, cached } = event;
             if (current.current !== id) return;
+            record(String(index), event);
             onProgress({ delta });
             if (cached !== undefined) setUsage((previous) => ({ ...previous, [index]: cached }));
           },
@@ -330,6 +355,18 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
         {byModule && (
           <p>每批附同一快照内所选文件的相对路径索引。不同目录分别请求，可能增加费用。</p>
         )}
+        {rows.some((row) => row.context) && (
+          <label>
+            <input
+              type="checkbox"
+              data-repeat-context
+              disabled={disabled}
+              checked={repeatContext}
+              onChange={(e) => setRepeatContext(e.target.checked)}
+            />
+            每批附上上下文（默认仅同一快照首批，重复发送会增加用量）
+          </label>
+        )}
         <PromptEditor
           mode="brief"
           value={template}
@@ -437,6 +474,7 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
               <details key={index}>
                 <summary>
                   第 {index + 1} 批 · {batch.fileCount} 个文件 · {batch.blockCount} 块 ·{" "}
+                  {cost(String(index))}
                   {usage[index] !== undefined && <>前缀命中 {usage[index]} token · </>}
                   {batch.bytes} 字节 ·{" "}
                   {batch.reused
@@ -464,6 +502,7 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
           {!pending.length && completed > 1 && (
             <section className="brief-rollup">
               <h4>跨批全局汇总</h4>
+              {cost("summary")}
               <p>仅汇总同一快照内已定位的结论，可能包含源码片段。另需一次请求，原批次结果保留。</p>
               {rollup && (
                 <details open className="brief-preview">
@@ -510,7 +549,7 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
                   if (!entry) return null;
                   const id = batch + "-" + i;
                   return (
-                    <article key={id} className="review-item">
+                    <article key={id} className="review-item" data-kind={point.kind}>
                       <strong>
                         {batch === "summary" && "跨批汇总 · "}
                         {point.kind === "risk" ? "AI 风险提示" : "AI 速览"} · {point.title}

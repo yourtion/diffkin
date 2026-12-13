@@ -16,7 +16,13 @@ import type {
   QuizRequest,
 } from "@diffkin/protocol";
 
-export type ModelProgress = { delta?: string; received?: number; cached?: number };
+export type ModelProgress = {
+  delta?: string;
+  received?: number;
+  cached?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+};
 type Listener = (event: ModelProgress) => void;
 function channel(onProgress: Listener) {
   const progress = new Channel<ModelProgress>();

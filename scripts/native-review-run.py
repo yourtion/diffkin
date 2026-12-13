@@ -49,6 +49,8 @@ def fixture(repo, dependencies=False,rollup=False):
                 else:
                     data=b'export const allowed = (age:number) => age >= 18;\n' if len(paths)==1 else b'// Only adults may enter.\nexport const allowed = (age:number) => age >= 17;\n'
             dest.write_bytes(data)
+        if rollup and len(paths)>1:
+            (repo/'safe.ts').write_text('export const double = (n: number) => n * 2;\n')
         if dependencies and len(paths)>1:
             (repo / 'demo.generated.ts').write_text('export const OMIT_ME = 42')
             (repo / 'README.md').write_text('SHARE_CONTEXT: exports omit paths by default')
@@ -76,7 +78,7 @@ def observe(process, output):
             print(f'{changed - start:.1f}s', json.dumps(last, ensure_ascii=False), flush=True)
         if exited:
             return process.returncode == 0 and bool(last and last.get('complete'))
-        limit = {'rollup-batches':290,'rollup-send':150,'brief-send': 150, 'stream': 150, 'quiz-send': 310, 'quiz-stream': 310, 'overview-send': 145, 'explain-send': 145}.get((last or {}).get('stage'), 45)
+        limit = {'baseline':150,'rollup-batches':290,'rollup-send':150,'brief-send': 150, 'stream': 150, 'quiz-send': 310, 'quiz-stream': 310, 'overview-send': 145, 'explain-send': 145}.get((last or {}).get('stage'), 45)
         if time.monotonic() - changed > limit:
             raise SystemExit('No progress in native UI. Check the last stage and window visibility.')
         time.sleep(0.25)

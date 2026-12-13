@@ -323,6 +323,7 @@ async function bridge(
                 const progress = args.progress as { onmessage: (event: unknown) => void };
                 progress.onmessage({ delta: "未完成片段" });
                 progress.onmessage({ cached: 128 });
+                progress.onmessage({ inputTokens: 321, outputTokens: 42 });
               }
               if (options.briefDelay)
                 await new Promise((resolve) => setTimeout(resolve, options.briefDelay));
@@ -1844,6 +1845,7 @@ test("brief protocol and grouping changes invalidate the approved preview", asyn
   await expect(panel.getByRole("alert")).toContainText("连接超时");
   await expect(panel.locator("[data-stream]")).toHaveCount(0);
   await expect(panel).toContainText("前缀命中 128 token");
+  await expect(panel).toContainText("输入 321 · 输出 42 token");
 });
 
 test("incremental preview submits only misses and can forget cached results", async ({ page }) => {

@@ -207,6 +207,53 @@ fn compare_capture() {
         .collect();
     let mut opts = options();
     let ordinary = build(opts.clone(), &files);
+    // Replay the desktop defaults on the pinned 51-file fixture.
+    let mut policy = opts.clone();
+    policy.sources.clear();
+    for (id, f) in &files {
+        let path = &f.file.summary.path;
+        if matches!(
+            path.as_str(),
+            "README.md" | "docs/architecture.md" | "Cargo.lock"
+        ) {
+            policy.context.push(BriefSource {
+                snapshot_id: id.clone(),
+                file_id: f.file.summary.id.clone(),
+            });
+        } else if path != "packages/protocol/src/generated.ts" {
+            policy.sources.push(BriefSource {
+                snapshot_id: id.clone(),
+                file_id: f.file.summary.id.clone(),
+            });
+        }
+    }
+
+    for repeat in [false, true] {
+        policy.repeat_context = repeat;
+        for mode in ["size", "directory", "linked"] {
+            policy.by_module = mode == "directory";
+            policy.by_dependency = mode == "linked";
+            let p = prepare(
+                policy.clone(),
+                |s| {
+                    Ok(files
+                        .iter()
+                        .find(|(_, f)| f.file.summary.id == s.file_id)
+                        .unwrap()
+                        .1
+                        .clone())
+                },
+                &cancel,
+            )
+            .unwrap();
+            eprintln!(
+                "policy repeat={repeat} {mode} files={} batches={} user={}",
+                p.preview.file_count,
+                p.preview.batches.len(),
+                bytes(&p)
+            );
+        }
+    }
     opts.by_module = true;
     let directory = build(opts.clone(), &files);
     opts.by_module = false;

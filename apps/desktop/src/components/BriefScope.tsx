@@ -94,8 +94,8 @@ export function BriefScope({
         AI 速览范围 · 审查 {count} · 上下文 {background} · 忽略 {rows.length - count - background}
       </summary>
       <p>
-        仅影响本次速览。勾选即审查。上下文会随同仓库各批发送，不能引用。Cargo.lock 和 pnpm-lock.yaml
-        作上下文时仅提取包版本变化。敏感路径按文件名拦截，仍需检查预览。
+        仅影响本次速览。勾选即审查。上下文默认仅随同一快照首批发送，不能引用。Cargo.lock 和
+        pnpm-lock.yaml 作上下文时仅提取包版本变化。敏感路径按文件名拦截，仍需检查预览。
       </p>
       <div>
         {rows.map(({ key, entry, included, context, reason, blocked }) => (

@@ -174,7 +174,9 @@
     await stage("index");
     await click("本地复核");
     await wait(() =>
-      find(".review-coverage")?.textContent.includes(dependencies ? "已分析 6" : "已分析 2"),
+      find(".review-coverage")?.textContent.includes(
+        dependencies ? "已分析 6" : rollup ? "已分析 3" : "已分析 2",
+      ),
     );
     if (!rollup) {
       const decision = await wait(() => find('[aria-label^="复核决定 R15 "]'));
@@ -211,20 +213,64 @@
         find(".brief-settings textarea", brief),
         "请检查代码与注释是否一致，指出具体风险。",
       );
+      const measure = (summary, start) => {
+        const selector = summary
+          ? '[data-result="summary"]'
+          : '[data-result]:not([data-result="summary"])';
+        const risks = [...brief.querySelectorAll(selector + ' article[data-kind="risk"]')];
+        const matches = (file, pattern) =>
+          risks.filter(
+            (a) => find("button", a).textContent.includes(file) && pattern.test(a.textContent),
+          ).length;
+        const age = matches("LocalReview.tsx", /17|十七|未成年/);
+        const path = matches("ReviewShare.tsx", /路径|path/i);
+        const control = matches("safe.ts", /./);
+        const usage = [
+          ...brief.querySelectorAll(
+            summary ? '[data-usage="summary"]' : '[data-usage]:not([data-usage="summary"])',
+          ),
+        ].map((el) => [Number(el.dataset.input), Number(el.dataset.output)]);
+        return {
+          age,
+          path,
+          control,
+          risks: risks.length,
+          usage,
+          ms: Math.round(performance.now() - start),
+        };
+      };
+      find("[data-directory]", brief).click();
+      await delay();
+      await click("准备发送预览", brief);
+      await stage("baseline");
+      let start = performance.now();
+      await click("确认发送 1 批", brief);
+      await wait(
+        () => brief.textContent.includes("已完成 1/1 批") || find('[role="alert"]', brief),
+        130000,
+      );
+      check(!!find("[data-result]", brief));
+      report.baseline = measure(false, start);
+      find("[data-directory]", brief).click();
+      await delay();
       await click("准备发送预览", brief);
       await stage("rollup-batches");
+      start = performance.now();
       await click("确认发送 2 批", brief);
       await wait(() => button("准备汇总预览", brief) || find('[role="alert"]', brief), 265000);
+      report.batches = measure(false, start);
       await click("准备汇总预览", brief);
       await wait(() => button("确认发送汇总", brief));
       const body = JSON.parse(find(".brief-rollup pre:last-child", brief).textContent);
       check(body.batches.length === 2 && !body.edits && !find('[data-result="summary"]', brief));
       await stage("rollup-send");
+      start = performance.now();
       await click("确认发送汇总", brief);
       await wait(
         () => find('[data-result="summary"] article', brief) || find('[role="alert"]', brief),
         130000,
       );
+      report.summary = measure(true, start);
       for (const article of brief.querySelectorAll('[data-result="summary"] article')) {
         const ref = find("button", article);
         const [, side, line] = ref.textContent.match(/(改前|改后) L(\d+)$/);
@@ -258,6 +304,17 @@
       await stage("directory-preview");
       await click("准备发送预览", brief);
       await wait(() => button("确认发送 2 批", brief));
+      const contextCount = () =>
+        [...brief.querySelectorAll(".brief-preview pre")].filter((node) =>
+          node.textContent.includes("SHARE_CONTEXT"),
+        ).length;
+      check(contextCount() === 1);
+      find("[data-repeat-context]", brief).click();
+      await click("准备发送预览", brief);
+      await wait(() => button("确认发送 2 批", brief));
+      check(contextCount() === 2);
+      find("[data-repeat-context]", brief).click();
+      await delay();
       report.directoryBatches = 2;
       find("[data-dependencies]", brief).click();
       (await wait(() => find("[data-reuse]", brief))).click();

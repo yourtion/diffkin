@@ -279,6 +279,16 @@ fn malformed() -> RepositoryError {
 
 fn usage(result: &Value, progress: &dyn Fn(Value)) {
     let u = &result["usage"];
+    if let (Some(input), Some(output)) = (
+        u["input_tokens"]
+            .as_u64()
+            .or_else(|| u["prompt_tokens"].as_u64()),
+        u["output_tokens"]
+            .as_u64()
+            .or_else(|| u["completion_tokens"].as_u64()),
+    ) {
+        progress(json!({"inputTokens":input,"outputTokens":output}));
+    }
     for field in ["input_tokens_details", "prompt_tokens_details"] {
         if let Some(n) = u[field]["cached_tokens"].as_u64() {
             progress(json!({"cached":n}));
