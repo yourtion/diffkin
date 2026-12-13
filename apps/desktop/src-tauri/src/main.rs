@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(feature = "native-benchmark")]
 mod benchmark;
+mod brief_rules;
 mod credential_commands;
 mod explanation_commands;
 mod navigation_commands;
@@ -201,6 +202,7 @@ fn main() {
             explanation_commands::explanation_run,
             explanation_commands::overview_run,
             explanation_commands::brief_cache_clear,
+            brief_rules::brief_rules,
             explanation_commands::brief_prepare,
             explanation_commands::brief_run,
             explanation_commands::review_quiz_prepare,

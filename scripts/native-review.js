@@ -173,7 +173,7 @@
     await stage("index");
     await click("本地复核");
     await wait(() =>
-      find(".review-coverage")?.textContent.includes(dependencies ? "已分析 3" : "已分析 2"),
+      find(".review-coverage")?.textContent.includes(dependencies ? "已分析 4" : "已分析 2"),
     );
     const decision = await wait(() => find('[aria-label^="复核决定 R15 "]'));
     await change(decision, "issue");
@@ -217,6 +217,9 @@
       box.click();
       await delay();
       check(!box.checked);
+      await click("读取项目规则", brief);
+      await wait(() => brief.textContent.includes("已匹配 1 项"));
+      check(scope.textContent.includes("ignore extra.ts"));
       await stage("directory-preview");
       await click("准备发送预览", brief);
       await wait(() => button("确认发送 2 批", brief));

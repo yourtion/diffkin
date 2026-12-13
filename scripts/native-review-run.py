@@ -25,6 +25,8 @@ def fixture(repo, dependencies=False):
 
     git('init', '-q')
     commits = []
+    if dependencies:
+        (repo / '.diffkin.toml').write_text('[ai.review]\nignore=["extra.ts"]')
     for rev, paths in VERSIONS:
         for path in paths:
             data = subprocess.check_output(
@@ -42,7 +44,8 @@ def fixture(repo, dependencies=False):
             dest.write_bytes(data)
         if dependencies and len(paths)>1:
             (repo / 'demo.generated.ts').write_text('export const OMIT_ME = 42')
-        git('add', '.')
+            (repo / 'extra.ts').write_text('export const OMIT_ME = 43')
+        git('add', '.', ':!.diffkin.toml')
         git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
             '-c', 'commit.gpgSign=false', 'commit', '-qm', rev)
         commits.append(git('rev-parse', 'HEAD'))

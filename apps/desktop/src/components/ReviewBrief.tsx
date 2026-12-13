@@ -12,12 +12,24 @@ import { GenerationFields, useGeneration, DraftOutput } from "./Generation";
 import { RequestTimer } from "./RequestTimer";
 import { Evidence } from "./Evidence";
 
-import { BriefScope, scopeRows } from "./BriefScope";
+import { BriefScope, scopeRows, projectRules } from "./BriefScope";
 type Props = { entries: Entry[]; api: DiffkinClient; cache: FileAnalysisCache };
 type Result = BriefAnswer | string;
 export function ReviewBrief({ entries: all, api, cache }: Props) {
   const [choices, setChoices] = useState<Record<string, boolean>>({});
-  const rows = scopeRows(all, choices);
+  const [rules, setRules] = useState<Record<string, string> | null>(null);
+  const rows = scopeRows(all, choices, rules ?? {});
+  async function loadRules() {
+    invalidate();
+    setBusy("读取项目规则…");
+    try {
+      setRules(await projectRules(all));
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy("");
+    }
+  }
   const entries = rows.filter((row) => row.included).map((row) => row.entry);
   const [responses, setResponses] = useState(false);
   const [grouping, setGrouping] = useState<"size" | "directory" | "dependencies">("size");
@@ -285,6 +297,37 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
             setTemplate(value);
           }}
         />
+      </div>
+      <div>
+        <button disabled={disabled} onClick={() => void loadRules()}>
+          读取项目规则
+        </button>
+        {rules && (
+          <>
+            {" "}
+            已匹配 {Object.values(rules).filter(Boolean).length} 项{" "}
+            <button
+              disabled={disabled}
+              onClick={() => {
+                invalidate();
+                setRules(null);
+              }}
+            >
+              停用项目规则
+            </button>
+          </>
+        )}
+        {Object.keys(choices).length > 0 && (
+          <button
+            disabled={disabled}
+            onClick={() => {
+              invalidate();
+              setChoices({});
+            }}
+          >
+            清除临时选择
+          </button>
+        )}
       </div>
       <BriefScope
         rows={rows}

@@ -616,10 +616,12 @@ dependencies = [
  "diffkin-domain",
  "diffkin-explanation",
  "diffkin-validation",
+ "glob",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "toml 1.1.8+spec-1.1.0",
 ]
 
 [[package]]
