@@ -4,7 +4,7 @@
 
 Diffkin 是一个轻量、本地、只读的代码审查桌面客户端。它在 Git diff 之上提供多语言结构分析（格式折叠、函数移动、局部改名）、多仓库冻结审查、按需的 AI 解释与理解测验，以及需要明确确认的固定提交验证。
 
-> **当前版本 `0.3.0-alpha.5`（Alpha）** · MIT 许可证 · macOS 原生核心流程已验收，跨平台发布门槛尚未全部完成。
+> **当前版本 `0.3.0-alpha.6`（Alpha）** · MIT 许可证 · macOS 原生核心流程已验收，跨平台发布门槛尚未全部完成。
 
 [下载 Release](https://github.com/yourtion/diffkin/releases) · [使用指南](docs/usage.md) · [CHANGELOG](CHANGELOG.md) · [Actions](https://github.com/yourtion/diffkin/actions)
 
@@ -21,11 +21,11 @@ Diffkin 是一个轻量、本地、只读的代码审查桌面客户端。它在
 | 🧪 **可核对的验证**        | 在固定提交的完整副本上运行你指定的程序，并对照基线，结果绑定版本与工具身份。                              |
 | 🗂️ **多仓库**              | 把 API、SDK、Web 等多个仓库放进一个工作区统一审查，支持手工关联和历史快照。                               |
 
-### 接下来的计划
+### 本版审查流程
 
-面向人工和 AI 生成的变更，统一「总览 → 复核 → 阅读 → 测验 → 结论」审查流程。先改善离线阅读与审查进度，再增加本地规则、按需 AI 分组和跨文件自测。固定提交验证保留独立入口。
+从变更总览进入[本地复核](docs/usage.md#本地复核)，按分组检查提示。紧凑阅读和文件对照共享审查进度。需要模型协助时，可先调整[AI 文件范围](docs/usage.md#ai-文件范围)，再[分批速览并核对引用](docs/usage.md#分批速览与风险)。最后可做[跨文件自测并分享脱敏记录](docs/usage.md#跨文件自测与结论)。
 
-具体范围见 [Roadmap](docs/roadmap.md) 和 [AI 编码 MR 理解与复核](docs/AI-REVIEW.md)。已发布 Alpha 和开发分支存在差异。开发分支已加入紧凑阅读、跨视图审查进度、[本地复核](docs/usage.md#本地复核)、[分批 AI 速览与引用核对](docs/usage.md#分批速览与风险)、[跨文件自测与脱敏分享](docs/usage.md#跨文件自测与结论)和基于共同祖先的分支审查。
+后续计划见 [Roadmap](docs/roadmap.md) 和 [AI 编码 MR 理解与复核](docs/AI-REVIEW.md)。
 
 ---
 
