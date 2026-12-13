@@ -1872,3 +1872,26 @@ test("incremental preview submits only misses and can forget cached results", as
   await expect(panel).toContainText("本地复用 0 批 · 待发送 2 批");
   await expect(panel.locator("article")).toHaveCount(0);
 });
+
+test("brief scope invalidates the preview and excludes unchecked sources", async ({ page }) => {
+  await bridge(page);
+  await startComparison(page);
+  await page.getByRole("button", { name: "本地复核", exact: true }).click();
+  await page.getByRole("button", { name: "AI 速览", exact: true }).click();
+  const panel = page.locator(".review-brief");
+  await panel.getByLabel("模型服务").selectOption("codex");
+  await panel.getByText("准备发送预览", { exact: true }).click();
+  await expect(panel.locator(".brief-preview")).toBeVisible();
+  await panel.locator(".brief-scope summary").click();
+  const boxes = panel.locator(".brief-scope input");
+  await boxes.first().uncheck();
+  await expect(panel.locator(".brief-preview")).toHaveCount(0);
+  await panel.getByText("准备发送预览", { exact: true }).click();
+  await expect(panel.locator(".brief-preview")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { briefOptions: { sources: unknown[] } }).briefOptions.sources.length,
+    ),
+  ).toBe((await boxes.count()) - 1);
+});

@@ -172,7 +172,9 @@
     }
     await stage("index");
     await click("本地复核");
-    await wait(() => find(".review-coverage")?.textContent.includes("已分析 2"));
+    await wait(() =>
+      find(".review-coverage")?.textContent.includes(dependencies ? "已分析 3" : "已分析 2"),
+    );
     const decision = await wait(() => find('[aria-label^="复核决定 R15 "]'));
     await change(decision, "issue");
     await stage("connection");
@@ -202,6 +204,19 @@
       await delay();
     }
     if (dependencies) {
+      const scope = find(".brief-scope", brief);
+      find("summary", scope).click();
+      const generated = [...scope.querySelectorAll("label")].find((l) =>
+        l.textContent.includes("demo.generated.ts"),
+      );
+      const box = find("input", generated);
+      check(!box.checked);
+      box.click();
+      await delay();
+      check(box.checked);
+      box.click();
+      await delay();
+      check(!box.checked);
       await stage("directory-preview");
       await click("准备发送预览", brief);
       await wait(() => button("确认发送 2 批", brief));
@@ -218,6 +233,8 @@
     const source = find("pre", batch).textContent;
     check(
       batch.open &&
+        !source.includes("OMIT_ME") &&
+        !source.includes("demo.generated.ts") &&
         source.includes("ReviewShare.tsx") &&
         source.includes("LocalReview.tsx") &&
         source.includes("includePaths") &&

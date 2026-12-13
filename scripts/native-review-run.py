@@ -40,6 +40,8 @@ def fixture(repo, dependencies=False):
                 else:
                     data = data.replace(b'from "./ReviewShare"', b'from "./sharing/ReviewShare"')
             dest.write_bytes(data)
+        if dependencies and len(paths)>1:
+            (repo / 'demo.generated.ts').write_text('export const OMIT_ME = 42')
         git('add', '.')
         git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
             '-c', 'commit.gpgSign=false', 'commit', '-qm', rev)

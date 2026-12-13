@@ -12,9 +12,13 @@ import { GenerationFields, useGeneration, DraftOutput } from "./Generation";
 import { RequestTimer } from "./RequestTimer";
 import { Evidence } from "./Evidence";
 
+import { BriefScope, scopeRows } from "./BriefScope";
 type Props = { entries: Entry[]; api: DiffkinClient; cache: FileAnalysisCache };
 type Result = BriefAnswer | string;
-export function ReviewBrief({ entries, api, cache }: Props) {
+export function ReviewBrief({ entries: all, api, cache }: Props) {
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  const rows = scopeRows(all, choices);
+  const entries = rows.filter((row) => row.included).map((row) => row.entry);
   const [responses, setResponses] = useState(false);
   const [grouping, setGrouping] = useState<"size" | "directory" | "dependencies">("size");
   const byModule = grouping === "directory";
@@ -282,6 +286,14 @@ export function ReviewBrief({ entries, api, cache }: Props) {
           }}
         />
       </div>
+      <BriefScope
+        rows={rows}
+        disabled={disabled}
+        choose={(key, value) => {
+          invalidate();
+          setChoices({ ...choices, [key]: value });
+        }}
+      />
       <p>
         当前范围 {entries.length}{" "}
         个文件。预览只在本机生成，确认后会发送相对路径、意图和冻结差异。模型判断需人工核实。

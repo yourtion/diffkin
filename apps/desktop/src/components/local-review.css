@@ -141,3 +141,13 @@
 .generation-fields input[type="checkbox"] {
   width: auto;
 }
+
+.brief-scope > div {
+  max-height: 16rem;
+  overflow: auto;
+}
+.brief-scope label {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 4px;
+}
