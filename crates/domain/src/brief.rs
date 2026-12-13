@@ -30,6 +30,8 @@ pub struct BriefOptions {
     #[serde(default)]
     pub by_dependency: bool,
     pub reuse_profile: Option<String>,
+    #[serde(default)]
+    pub context: Vec<BriefSource>,
     pub sources: Vec<BriefSource>,
     pub intent: String,
     pub template: String,

@@ -118,8 +118,11 @@ diffkin --repo . --mode commits --base main --head feature --merge-base --review
 [ai.review]
 use_default_rules = true
 ignore = ["packages/protocol/src/generated.ts", "docs/acceptance/**"]
+context = ["docs/architecture.md"]
 include = ["docs/api/**"]
 ```
+
+同仓库还有其他正常审查文件时，README.md、DESIGN.md、AGENTS.md、docs/architecture.md、Cargo.lock 和 pnpm-lock.yaml 默认仅作上下文。仅这些文件变动时默认直接审查。勾选文件可改回审查，也可点「设为上下文」或「仅作上下文 · 点击忽略」。每份上下文只随同一快照的各批发送，不提供引用坐标。只读取选中变更的冻结增删行。锁文件上下文只比较常规 Cargo 包名与版本或 pnpm packages 下的版本键，会漏掉来源、校验和、依赖边变化和非标准格式，需要时请直接审查。上下文合计限 16 KiB，可能因每批重复发送而增加输入量。内容变化会影响包含它的批次缓存。
 
 默认按大小分批。跨目录修改 JS/TS 时，可勾选「按依赖分批」，让静态导入相连的文件优先同批。它与「按目录分批」互斥。只分析当前范围内同一快照的文件，不会自动补发依赖文件。大组仍会拆批，首轮请求可能增加。
 

@@ -151,3 +151,13 @@
   overflow-wrap: anywhere;
   padding: 4px;
 }
+
+.brief-scope > div > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.brief-scope button {
+  flex: none;
+}

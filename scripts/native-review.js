@@ -173,7 +173,7 @@
     await stage("index");
     await click("本地复核");
     await wait(() =>
-      find(".review-coverage")?.textContent.includes(dependencies ? "已分析 4" : "已分析 2"),
+      find(".review-coverage")?.textContent.includes(dependencies ? "已分析 6" : "已分析 2"),
     );
     const decision = await wait(() => find('[aria-label^="复核决定 R15 "]'));
     await change(decision, "issue");
@@ -234,6 +234,12 @@
     const batch = find(".brief-preview details:nth-of-type(2)", brief);
     find("summary", batch).click();
     const source = find("pre", batch).textContent;
+    if (dependencies)
+      check(
+        source.includes("SHARE_CONTEXT") &&
+          source.includes("1.2.3") &&
+          source.includes("references"),
+      );
     check(
       batch.open &&
         !source.includes("OMIT_ME") &&

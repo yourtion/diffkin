@@ -16,7 +16,7 @@ import { BriefScope, scopeRows, projectRules } from "./BriefScope";
 type Props = { entries: Entry[]; api: DiffkinClient; cache: FileAnalysisCache };
 type Result = BriefAnswer | string;
 export function ReviewBrief({ entries: all, api, cache }: Props) {
-  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  const [choices, setChoices] = useState<Record<string, boolean | "context">>({});
   const [rules, setRules] = useState<Record<string, string> | null>(null);
   const rows = scopeRows(all, choices, rules ?? {});
   async function loadRules() {
@@ -96,6 +96,9 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
           byModule,
           byDependency,
           reuseProfile: byDependency && reuse && http ? (connection.profile?.id ?? null) : null,
+          context: rows
+            .filter((row) => row.context)
+            .map(({ entry }) => ({ snapshotId: entry.snapshot.id, fileId: entry.file.id })),
           sources: entries.map((entry) => ({
             snapshotId: entry.snapshot.id,
             fileId: entry.file.id,

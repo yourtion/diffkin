@@ -44,6 +44,8 @@ def fixture(repo, dependencies=False):
             dest.write_bytes(data)
         if dependencies and len(paths)>1:
             (repo / 'demo.generated.ts').write_text('export const OMIT_ME = 42')
+            (repo / 'README.md').write_text('SHARE_CONTEXT: exports omit paths by default')
+            (repo / 'Cargo.lock').write_text('[[package]]\nname = "demo"\nversion = "1.2.3"\nchecksum = "OMIT_ME"\n')
             (repo / 'extra.ts').write_text('export const OMIT_ME = 43')
         git('add', '.', ':!.diffkin.toml')
         git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
