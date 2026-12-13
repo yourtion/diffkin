@@ -1,10 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type {
-  BriefEffort,
-  BriefPreview,
-  BriefAnswer,
-  ExplanationProvider,
-} from "@diffkin/protocol";
+import type { BriefPreview, BriefAnswer, ExplanationProvider } from "@diffkin/protocol";
 import { message, type DiffkinClient } from "../lib/client";
 import type { Entry } from "../lib/overview";
 import type { FileAnalysisCache } from "../lib/file-analysis-cache";
@@ -13,6 +8,7 @@ import { aiSettings, providerNames, rememberSettings } from "../lib/local-ai";
 import { savedPrompt } from "../lib/prompts";
 import { ApiFields, useApiConnection } from "./ApiFields";
 import { PromptEditor } from "./PromptEditor";
+import { GenerationFields, useGeneration, DraftOutput } from "./Generation";
 import { RequestTimer } from "./RequestTimer";
 import { Evidence } from "./Evidence";
 
@@ -20,10 +16,8 @@ type Props = { entries: Entry[]; api: DiffkinClient; cache: FileAnalysisCache };
 type Result = BriefAnswer | string;
 export function ReviewBrief({ entries, api, cache }: Props) {
   const [responses, setResponses] = useState(false);
-  const [stream, setStream] = useState(false);
-  const [effort, setEffort] = useState<BriefEffort | null>(null);
   const [byModule, setByModule] = useState(false);
-  const [draft, setDraft] = useState("");
+
   const [usage, setUsage] = useState<Record<number, number>>({});
   const [intent, setIntent] = useState("");
   const [template, setTemplate] = useState(() => savedPrompt("brief"));
@@ -32,6 +26,7 @@ export function ReviewBrief({ entries, api, cache }: Props) {
   );
   const [cliModel, setCliModel] = useState("");
   const connection = useApiConnection();
+  const generation = useGeneration();
   const http = provider === "openai";
   const model = http ? connection.model.trim() : cliModel.trim();
   const [preview, setPreview] = useState<BriefPreview | null>(null);
@@ -63,8 +58,8 @@ export function ReviewBrief({ entries, api, cache }: Props) {
       const prepared = await explanationClient.briefPrepare(
         {
           responses: http && (connection.profile?.responses ?? responses),
-          stream: http && stream,
-          effort: http ? effort : null,
+          stream: http && generation.options.stream,
+          effort: http ? generation.options.effort : null,
           byModule,
           sources: entries.map((entry) => ({
             snapshotId: entry.snapshot.id,
@@ -102,7 +97,7 @@ export function ReviewBrief({ entries, api, cache }: Props) {
       const id = crypto.randomUUID();
       current.current = id;
       setBusy("正在请求第 " + (index + 1) + " / " + preview.batches.length + " 批");
-      setDraft("");
+      const onProgress = generation.start(() => current.current === id);
       setUsage((previous) => {
         const next = { ...previous };
         delete next[index];
@@ -115,7 +110,7 @@ export function ReviewBrief({ entries, api, cache }: Props) {
           id,
           ({ delta, cached }) => {
             if (current.current !== id) return;
-            if (delta) setDraft((previous) => (previous + delta).slice(-1200));
+            onProgress({ delta });
             if (cached !== undefined) setUsage((previous) => ({ ...previous, [index]: cached }));
           },
         );
@@ -194,28 +189,7 @@ export function ReviewBrief({ entries, api, cache }: Props) {
                 <option value="responses">Responses</option>
               </select>
             </label>
-            <label>
-              推理深度
-              <select
-                value={effort ?? ""}
-                disabled={disabled}
-                onChange={(e) => setEffort((e.target.value || null) as BriefEffort | null)}
-              >
-                <option value="">模型默认</option>
-                <option value="low">低</option>
-                <option value="medium">中</option>
-                <option value="high">高</option>
-              </select>
-            </label>
-            <label>
-              <input
-                type="checkbox"
-                checked={stream}
-                disabled={disabled}
-                onChange={(e) => setStream(e.target.checked)}
-              />
-              流式输出
-            </label>
+            <GenerationFields generation={generation} disabled={disabled} />
           </>
         )}
         <label>
@@ -266,12 +240,7 @@ export function ReviewBrief({ entries, api, cache }: Props) {
           </button>
         </output>
       )}
-      {busy && preview && draft && (
-        <details open className="brief-preview">
-          <summary>生成中 · 未校验的 JSON 片段</summary>
-          <pre data-stream>{draft}</pre>
-        </details>
-      )}
+      {busy && preview && <DraftOutput text={generation.draft} />}
       {error && <p role="alert">{error}</p>}
       {preview && (
         <>

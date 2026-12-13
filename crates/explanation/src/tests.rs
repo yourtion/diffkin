@@ -221,6 +221,7 @@ pub(super) fn live_settings() -> (ExplanationProvider, String, Option<LocalApiCo
         _ => panic!("select a provider with DIFFKIN_TEST_AI"),
     };
     let connection = (provider == ExplanationProvider::Openai).then(|| LocalApiConnection {
+        generation: None,
         profile_id: None,
         responses: None,
         base_url: std::env::var("DIFFKIN_TEST_BASE_URL")

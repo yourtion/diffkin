@@ -4,7 +4,7 @@ pub mod brief;
 pub mod credentials;
 mod local_api;
 mod prompt;
-pub use prompt::overview;
+pub use prompt::{overview, overview_with_progress};
 mod process;
 pub mod quiz;
 
@@ -425,6 +425,15 @@ pub fn explain(
     request: &ExplanationRequest,
     cancel: &AtomicBool,
 ) -> Result<ExplanationResult, RepositoryError> {
+    explain_with_progress(prepared, request, cancel, &|_| {})
+}
+
+pub fn explain_with_progress(
+    prepared: PreparedExplanation,
+    request: &ExplanationRequest,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(Value),
+) -> Result<ExplanationResult, RepositoryError> {
     if request.question.len() > 2000 {
         return Err(invalid("问题最多 2,000 字节"));
     }
@@ -444,6 +453,7 @@ pub fn explain(
             timeout: Duration::from_secs(120),
         },
         cancel,
+        progress,
     )?;
     let explanation = validate_explanation(value, context)?;
     Ok(ExplanationResult {
@@ -475,16 +485,19 @@ fn generate(
     connection: Option<&LocalApiConnection>,
     task: ModelTask,
     cancel: &AtomicBool,
+    progress: &dyn Fn(Value),
 ) -> Result<Value, RepositoryError> {
     if model.len() > 200 || model.contains(['\0', '\n', '\r']) {
         return Err(invalid("模型名称最多 200 字节且只能包含一行"));
     }
     if provider == ExplanationProvider::Openai {
-        return local_api::generate(
-            connection.ok_or_else(|| invalid("请填写 API 地址"))?,
+        let connection = connection.ok_or_else(|| invalid("请填写 API 地址"))?;
+        return local_api::generate_with(
+            connection,
             model,
             task,
             cancel,
+            local_api::Options::new(connection, progress),
         );
     }
     if connection.is_some() {

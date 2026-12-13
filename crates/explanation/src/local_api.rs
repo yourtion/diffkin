@@ -42,10 +42,31 @@ pub(super) fn generate(
     task: ModelTask,
     cancel: &AtomicBool,
 ) -> Result<Value, RepositoryError> {
-    generate_with(connection, model, task, cancel, None)
+    generate_with(
+        connection,
+        model,
+        task,
+        cancel,
+        Options::new(connection, &|_| {}),
+    )
 }
 
-type Options<'a> = Option<(&'a diffkin_domain::BriefOptions, &'a dyn Fn(Value))>;
+pub(super) struct Options<'a> {
+    pub responses: bool,
+    pub stream: bool,
+    pub effort: Option<diffkin_domain::BriefEffort>,
+    pub progress: &'a dyn Fn(Value),
+}
+impl<'a> Options<'a> {
+    pub fn new(connection: &LocalApiConnection, progress: &'a dyn Fn(Value)) -> Self {
+        Self {
+            responses: connection.responses.unwrap_or(false),
+            stream: connection.generation.as_ref().is_some_and(|g| g.stream),
+            effort: connection.generation.as_ref().and_then(|g| g.effort),
+            progress,
+        }
+    }
+}
 
 pub(super) fn generate_with(
     connection: &LocalApiConnection,
@@ -55,7 +76,7 @@ pub(super) fn generate_with(
     options: Options<'_>,
 ) -> Result<Value, RepositoryError> {
     let mut url = endpoint(&connection.base_url)?;
-    let responses = options.map_or(connection.responses.unwrap_or(false), |(o, _)| o.responses);
+    let responses = options.responses;
     if connection.profile_id.is_some() && connection.responses != Some(responses) {
         return Err(invalid("请按所选服务的接口重新预览"));
     }
@@ -84,7 +105,6 @@ pub(super) fn generate_with(
             &key,
             task,
             options,
-            responses,
             connection
                 .profile_id
                 .as_ref()
@@ -111,7 +131,6 @@ async fn request(
     key: &str,
     task: ModelTask,
     options: Options<'_>,
-    responses: bool,
     refresh: Option<impl Fn() -> Result<String, RepositoryError>>,
 ) -> Result<Value, RepositoryError> {
     let io = || RepositoryError::IoFailure {
@@ -135,7 +154,12 @@ async fn request(
         .build()
         .map_err(transport)?;
 
-    let stream = options.is_some_and(|(o, _)| o.stream);
+    let Options {
+        stream,
+        responses,
+        effort,
+        progress,
+    } = options;
     let system = super::system_prompt(ExplanationProvider::Openai, task.instructions, &task.schema);
     let input = task
         .input
@@ -154,7 +178,7 @@ async fn request(
             body["stream_options"] = json!({"include_usage":true});
         }
     }
-    if let Some(effort) = options.and_then(|(o, _)| o.effort) {
+    if let Some(effort) = effort {
         if responses {
             body["reasoning"] = json!({"effort":effort});
         } else {
@@ -181,7 +205,7 @@ async fn request(
             response.status().as_u16()
         )));
     }
-    let progress = options.map_or(&(|_| {}) as &dyn Fn(Value), |(_, f)| f);
+
     let mut decoder = Decoder::default();
     let mut bytes = Vec::new();
     let mut offset = 0;
@@ -413,6 +437,7 @@ mod tests {
             });
             let result = generate(
                 &LocalApiConnection {
+                    generation: None,
                     profile_id: None,
                     responses: None,
                     base_url: url,
@@ -480,6 +505,7 @@ mod tests {
                 write!(stream,"HTTP/1.1 {status} Status\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
             });
             let connection = LocalApiConnection {
+                generation: None,
                 profile_id: None,
                 responses: None,
                 base_url: format!("http://{address}/v1"),

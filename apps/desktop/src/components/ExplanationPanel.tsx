@@ -14,6 +14,7 @@ import type {
 import { explanationClient } from "../lib/explanation-client";
 import { message } from "../lib/client";
 import { providerNames as names, aiSettings, rememberSettings } from "../lib/local-ai";
+import { GenerationFields, useGeneration, DraftOutput } from "./Generation";
 import { RequestTimer } from "./RequestTimer";
 import { PromptEditor } from "./PromptEditor";
 import { useApiConnection, ApiFields } from "./ApiFields";
@@ -215,6 +216,7 @@ function ExplanationForm(props: FormProps) {
   const [question, setQuestion] = useState("");
   const [model, setModel] = useState("");
   const connection = useApiConnection();
+  const generation = useGeneration();
   const [template, setTemplate] = useState(() => savedPrompt(promptMode));
   const [result, setResult] = useState<
     ((ExplanationResult | QuizResult) & { jobId: string }) | null
@@ -261,6 +263,7 @@ function ExplanationForm(props: FormProps) {
     if (!prepared || !ready || activeJob.current) return;
     const id = crypto.randomUUID();
     activeJob.current = id;
+    const onProgress = generation.start(() => activeJob.current === id);
     setRunning(true);
     setError("");
     if (mode === "explain") setResult(null);
@@ -271,12 +274,12 @@ function ExplanationForm(props: FormProps) {
         provider,
         promptTemplate: template,
         model: api ? connection.model.trim() : acp ? "" : model.trim(),
-        ...(api ? { connection: connection.request } : {}),
+        ...(api ? { connection: { ...connection.request, generation: generation.options } } : {}),
       };
       const answer =
         "evidence" in prepared
-          ? await explanationClient.generateQuiz(request, id)
-          : await explanationClient.run({ ...request, question: question.trim() }, id);
+          ? await explanationClient.generateQuiz(request, id, onProgress)
+          : await explanationClient.run({ ...request, question: question.trim() }, id, onProgress);
       if (activeJob.current !== id) return;
       if (
         answer.preparedId !== prepared.id ||
@@ -304,6 +307,9 @@ function ExplanationForm(props: FormProps) {
   const progress = running && prepared && (
     <>
       <button onClick={cancel}>{mode === "quiz" ? "取消出题" : "取消解释"}</button>
+      {mode === "quiz" && generation.received > 0 && (
+        <span data-quiz-stream>已接收 {generation.received} 字节 · 校验后显示题目</span>
+      )}
       <RequestTimer questions={"evidence" in prepared ? prepared.questionCount : 0} />
     </>
   );
@@ -376,7 +382,10 @@ function ExplanationForm(props: FormProps) {
             </select>
           </label>
           {api ? (
-            <ApiFields connection={connection} disabled={running} collapsible />
+            <>
+              <ApiFields connection={connection} disabled={running} collapsible />
+              <GenerationFields generation={generation} disabled={running} quiz={mode === "quiz"} />
+            </>
           ) : tool?.executable ? (
             <p className="executable-path" title={tool.executable}>
               {tool.executable}
@@ -450,6 +459,7 @@ function ExplanationForm(props: FormProps) {
           </div>
         </>
       )}
+      {running && mode === "explain" && <DraftOutput text={generation.draft} />}
       {!prepared && !error && <output>正在准备冻结源码…</output>}
       {error && <output className="notice">{error}</output>}
       {result && "explanation" in result && prepared && "context" in prepared && (

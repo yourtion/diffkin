@@ -348,7 +348,12 @@ pub fn run_with_progress(
             &options.model,
             task,
             cancel,
-            Some((options, progress)),
+            super::local_api::Options {
+                responses: options.responses,
+                stream: options.stream,
+                effort: options.effort,
+                progress,
+            },
         )?
     } else {
         generate(
@@ -358,6 +363,7 @@ pub fn run_with_progress(
             None,
             task,
             cancel,
+            progress,
         )?
     };
     check(cancel)?;
@@ -467,6 +473,7 @@ mod tests {
             prepared_id: brief.preview.id.clone(),
             batch: 0,
             connection: Some(LocalApiConnection {
+                generation: None,
                 profile_id: None,
                 responses: None,
                 base_url: "https://other.invalid/v1".into(),
@@ -604,6 +611,7 @@ mod tests {
                 prepared_id: brief.preview.id.clone(),
                 batch: 0,
                 connection: Some(LocalApiConnection {
+                    generation: None,
                     profile_id: None,
                     responses: None,
                     base_url: opts.base_url,
@@ -655,6 +663,7 @@ mod tests {
         opts.base_url = std::env::var("DIFFKIN_BRIEF_BASE_URL").expect("missing API address");
         opts.model = std::env::var("DIFFKIN_BRIEF_MODEL").expect("missing model");
         let connection = LocalApiConnection {
+            generation: None,
             profile_id: None,
             responses: None,
             base_url: opts.base_url.clone(),

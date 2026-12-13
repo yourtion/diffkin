@@ -12,6 +12,12 @@ use std::{
 };
 use tauri::State;
 
+fn emit(channel: &tauri::ipc::Channel<serde_json::Value>) -> impl Fn(serde_json::Value) + '_ {
+    move |event| {
+        let _ = channel.send(event);
+    }
+}
+
 #[derive(Default)]
 pub struct Explanations {
     next: AtomicU64,
@@ -52,6 +58,7 @@ pub async fn explanation_prepare(
 
 #[tauri::command]
 pub async fn explanation_run(
+    progress: tauri::ipc::Channel<serde_json::Value>,
     request: ExplanationRequest,
     job_id: String,
     state: State<'_, Shared>,
@@ -71,7 +78,9 @@ pub async fn explanation_run(
         state.inner(),
         explanations.gate.clone(),
         job_id,
-        move |token| diffkin_explanation::explain(prepared, &request, token),
+        move |token| {
+            diffkin_explanation::explain_with_progress(prepared, &request, token, &emit(&progress))
+        },
     )
     .await
 }
@@ -149,6 +158,7 @@ pub async fn review_quiz_prepare(
 
 #[tauri::command]
 pub async fn quiz_generate(
+    progress: tauri::ipc::Channel<serde_json::Value>,
     request: QuizRequest,
     job_id: String,
     state: State<'_, Shared>,
@@ -168,7 +178,14 @@ pub async fn quiz_generate(
         state.inner(),
         explanations.gate.clone(),
         job_id,
-        move |token| diffkin_explanation::quiz::generate_quiz(prepared, &request, token),
+        move |token| {
+            diffkin_explanation::quiz::generate_quiz_with_progress(
+                prepared,
+                &request,
+                token,
+                &emit(&progress),
+            )
+        },
     )
     .await
 }
@@ -191,7 +208,9 @@ async fn run_model_job<T: Send + 'static>(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn overview_run(
+    progress: tauri::ipc::Channel<serde_json::Value>,
     connection: diffkin_domain::LocalApiConnection,
     model: String,
     prompt_template: String,
@@ -205,7 +224,14 @@ pub async fn overview_run(
         explanations.gate.clone(),
         job_id,
         move |token| {
-            diffkin_explanation::overview(&connection, &model, &prompt_template, context, token)
+            diffkin_explanation::overview_with_progress(
+                &connection,
+                &model,
+                &prompt_template,
+                context,
+                token,
+                &emit(&progress),
+            )
         },
     )
     .await

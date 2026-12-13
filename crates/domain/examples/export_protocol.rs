@@ -66,6 +66,7 @@ fn main() -> std::io::Result<()> {
         PreferencesError::decl(&config),
         ExplanationProvider::decl(&config),
         ExplanationTool::decl(&config),
+        GenerationOptions::decl(&config),
         LocalApiConnection::decl(&config),
         ExplanationRequest::decl(&config),
         BriefSource::decl(&config),

@@ -54,6 +54,7 @@ async function bridge(page: Page, delayed = false, targetPaging = false) {
       Object.defineProperty(window, "__WORKSPACE_CALLS__", { value: calls });
       Object.defineProperty(window, "__TAURI_INTERNALS__", {
         value: {
+          transformCallback: () => 1,
           invoke: async (command: string, args: Record<string, unknown>) => {
             calls.push(command);
             if (command === "preferences_load" || command === "preferences_save") return null;

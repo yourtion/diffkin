@@ -50,6 +50,17 @@ pub fn overview(
     context: OverviewContext,
     cancel: &AtomicBool,
 ) -> Result<OverviewAnswer, RepositoryError> {
+    overview_with_progress(connection, model, template, context, cancel, &|_| {})
+}
+
+pub fn overview_with_progress(
+    connection: &LocalApiConnection,
+    model: &str,
+    template: &str,
+    context: OverviewContext,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(Value),
+) -> Result<OverviewAnswer, RepositoryError> {
     if context.scope.len() > 8192
         || context.summary.len() > 8192
         || context.files.len() > 49152
@@ -62,7 +73,7 @@ pub fn overview(
         schema: json!({"type":"object","required":["summary","reviewPoints"],"additionalProperties":false,"properties":{"summary":{"type":"string"},"reviewPoints":{"type":"array","items":{"type":"string"}}}}),
         input: render(Some(template), json!(context))?,
         timeout: Duration::from_secs(120),
-    }, cancel)?;
+    }, cancel,progress)?;
     let answer: OverviewAnswer =
         serde_json::from_value(value).map_err(|_| invalid("模型返回的总览格式无效"))?;
     if answer.summary.trim().is_empty()

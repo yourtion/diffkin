@@ -16,17 +16,19 @@ import type {
   QuizRequest,
 } from "@diffkin/protocol";
 
+export type ModelProgress = { delta?: string; received?: number; cached?: number };
+type Listener = (event: ModelProgress) => void;
+function channel(onProgress: Listener) {
+  const progress = new Channel<ModelProgress>();
+  progress.onmessage = onProgress;
+  return progress;
+}
+
 export const explanationClient = {
   briefPrepare: (options: BriefOptions, jobId: string): Promise<BriefPreview> =>
     invoke("brief_prepare", { options, jobId }),
-  briefRun: (
-    request: BriefRequest,
-    jobId: string,
-    onProgress: (event: { delta?: string; cached?: number }) => void,
-  ): Promise<BriefAnswer> => {
-    const progress = new Channel<{ delta?: string; cached?: number }>();
-    progress.onmessage = onProgress;
-    return invoke("brief_run", { request, jobId, progress });
+  briefRun: (request: BriefRequest, jobId: string, onProgress: Listener): Promise<BriefAnswer> => {
+    return invoke("brief_run", { request, jobId, progress: channel(onProgress) });
   },
   prepare: (
     comparisonId: string,
@@ -36,8 +38,12 @@ export const explanationClient = {
     jobId: string,
   ): Promise<PreparedExplanation> =>
     invoke("explanation_prepare", { comparisonId, fileId, eventId, rawStart, jobId }),
-  run: (request: ExplanationRequest, jobId: string): Promise<ExplanationResult> =>
-    invoke("explanation_run", { request, jobId }),
+  run: (
+    request: ExplanationRequest,
+    jobId: string,
+    onProgress: Listener,
+  ): Promise<ExplanationResult> =>
+    invoke("explanation_run", { request, jobId, progress: channel(onProgress) }),
   prepareReviewQuiz: (sources: ReviewQuizSource[], jobId: string): Promise<PreparedQuiz> =>
     invoke("review_quiz_prepare", { sources, jobId }),
   prepareQuiz: (
@@ -46,15 +52,23 @@ export const explanationClient = {
     rawStart: number | null,
     jobId: string,
   ): Promise<PreparedQuiz> => invoke("quiz_prepare", { comparisonId, fileId, rawStart, jobId }),
-  generateQuiz: (request: QuizRequest, jobId: string): Promise<QuizResult> =>
-    invoke("quiz_generate", { request, jobId }),
+  generateQuiz: (request: QuizRequest, jobId: string, onProgress: Listener): Promise<QuizResult> =>
+    invoke("quiz_generate", { request, jobId, progress: channel(onProgress) }),
   overview: (
     connection: LocalApiConnection,
     model: string,
     promptTemplate: string,
     context: OverviewContext,
     jobId: string,
+    onProgress: Listener,
   ): Promise<OverviewAnswer> =>
-    invoke("overview_run", { connection, model, promptTemplate, context, jobId }),
+    invoke("overview_run", {
+      connection,
+      model,
+      promptTemplate,
+      context,
+      jobId,
+      progress: channel(onProgress),
+    }),
   cancel: (jobId: string): Promise<void> => invoke("cancel_job", { jobId }),
 };

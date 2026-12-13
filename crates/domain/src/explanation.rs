@@ -21,7 +21,16 @@ pub struct ExplanationTool {
 
 #[derive(Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GenerationOptions {
+    pub stream: bool,
+    pub effort: Option<crate::BriefEffort>,
+}
+
+#[derive(Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LocalApiConnection {
+    #[ts(optional)]
+    pub generation: Option<GenerationOptions>,
     pub base_url: String,
     pub api_key: Option<String>,
     #[ts(optional)]

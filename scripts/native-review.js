@@ -61,7 +61,7 @@
     throw new Error("Too many questions");
   }
   try {
-    const { spec, baseUrl, model, streamProtocol, serviceId, checkService } =
+    const { spec, baseUrl, model, streamProtocol, serviceId, checkService, readingOnly } =
       await control("config");
     check(new URL(baseUrl).protocol === "https:" && !!model);
     if (checkService) {
@@ -102,6 +102,66 @@
     ])
       await change(find(`[aria-label="${label}"]`), value);
     await click("开始比较");
+    if (readingOnly) {
+      const service = JSON.parse(localStorage.getItem("diffkin.ai.v1") ?? "{}");
+      check(
+        service.profile?.id === serviceId &&
+          service.baseUrl === baseUrl &&
+          service.model === model &&
+          service.profile.responses === (streamProtocol === "responses"),
+      );
+      async function readStream(panel, action, stageName, answer) {
+        await wait(() => button(action, panel));
+        check(!!find("[data-service]", panel));
+        await change(find(".generation-fields select", panel), "low");
+        find(".generation-fields input", panel).click();
+        await delay();
+        await stage(stageName);
+        const start = performance.now();
+        let first = 0;
+        const observer = new MutationObserver(() => {
+          if (!first && find("[data-stream]", panel)) first = Math.round(performance.now() - start);
+        });
+        observer.observe(panel, { childList: true, subtree: true });
+        try {
+          await click(action, panel);
+          await wait(() => find(answer + ', [role="alert"], output.notice', panel), 130000);
+          check(first > 0 && !!find(answer, panel) && !find("[data-stream]", panel));
+          return first;
+        } finally {
+          observer.disconnect();
+        }
+      }
+      await click("AI 综述");
+      const overview = await wait(() => find(".overview-ai"));
+      report.overviewFirstMs = await readStream(
+        overview,
+        "生成综述",
+        "overview-send",
+        ".overview-answer",
+      );
+      await stage("open-file");
+      await click("AI 综述");
+      await click("文件索引");
+      await click("对照 LocalReview.tsx");
+      await click("AI 解释");
+      const panel = await wait(() => find('aside[aria-label="AI 变更解释"]'));
+      report.explainFirstMs = await readStream(
+        panel,
+        "生成解释",
+        "explain-send",
+        ".explanation-answer",
+      );
+      for (const ref of panel.querySelectorAll(".explanation-answer details")) {
+        find("summary", ref).click();
+        check(!!find("pre", ref)?.textContent.trim());
+        report.citations++;
+      }
+      check(report.citations > 0);
+      report.complete = true;
+      report.stage = "reading-done";
+      return;
+    }
     await stage("index");
     await click("本地复核");
     await wait(() => find(".review-coverage")?.textContent.includes("已分析 2"));
@@ -197,9 +257,19 @@
           ? fields.length === 2 && !!find("[data-service]", quiz)
           : fields[2].value === key),
     );
+    if (streamProtocol) {
+      await change(find(".generation-fields select", quiz), "low");
+      find(".generation-fields input", quiz).click();
+      await delay();
+    }
     await stage("quiz-send");
     await click("生成测验", quiz);
     report.quizTick = await checkTimer(quiz, 280);
+    if (streamProtocol) {
+      await wait(() => find("[data-quiz-stream], output.notice", quiz), 285000);
+      check(!!find("[data-quiz-stream]", quiz) && !find("[data-stream]", quiz));
+      await stage("quiz-stream");
+    }
     // Eight questions allow up to 120 + 8 × 20 seconds in the backend.
     await wait(() => find('.quiz-sheet, [role="alert"], output.notice', quiz), 290000);
     check(find(".quiz-sheet", quiz));

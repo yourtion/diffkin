@@ -246,6 +246,7 @@ pub fn manage(id: &str, action: &str, manual: Option<String>) -> Result<(), Repo
         "test" => {
             drop(v);
             let connection = LocalApiConnection {
+                generation: None,
                 base_url: profile.base_url,
                 api_key: None,
                 profile_id: Some(profile.id),
@@ -370,6 +371,7 @@ mod tests {
         p.base_url = format!("http://{}/v1", listener.local_addr().unwrap());
         let p = save(p, None).unwrap();
         let conn = LocalApiConnection {
+            generation: None,
             profile_id: Some(p.id.clone()),
             base_url: p.base_url.clone(),
             responses: Some(false),

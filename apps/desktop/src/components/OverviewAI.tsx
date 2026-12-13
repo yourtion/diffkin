@@ -3,6 +3,7 @@ import type { OverviewContext, OverviewAnswer } from "@diffkin/protocol";
 import { message, type DiffkinClient } from "../lib/client";
 import type { FileAnalysisCache } from "../lib/file-analysis-cache";
 import { explanationClient } from "../lib/explanation-client";
+import { GenerationFields, useGeneration, DraftOutput } from "./Generation";
 import { RequestTimer } from "./RequestTimer";
 import { rememberSettings } from "../lib/local-ai";
 import { savedPrompt, savePrompt } from "../lib/prompts";
@@ -22,6 +23,7 @@ export function OverviewAI({
   cache: FileAnalysisCache;
 }) {
   const connection = useApiConnection();
+  const generation = useGeneration();
   const [template, setTemplate] = useState(() => savedPrompt("overview"));
   const [context, setContext] = useState<OverviewContext | null>(null);
   const [answer, setAnswer] = useState<OverviewAnswer | null>(null);
@@ -97,16 +99,18 @@ export function OverviewAI({
     if (!context || !connection.ready || job.current) return;
     const id = crypto.randomUUID();
     job.current = id;
+    const onProgress = generation.start(() => job.current === id);
     setRunning(true);
     setError("");
     try {
       rememberSettings("openai", connection.request.baseUrl, connection.model.trim());
       const result = await explanationClient.overview(
-        connection.request,
+        { ...connection.request, generation: generation.options },
         connection.model.trim(),
         template,
         context,
         id,
+        onProgress,
       );
       if (job.current === id) setAnswer(result);
     } catch (cause) {
@@ -134,6 +138,7 @@ export function OverviewAI({
         <p>正在整理当前范围的冻结差异…</p>
       )}
       <ApiFields connection={connection} disabled={running} collapsible />
+      <GenerationFields generation={generation} disabled={running} />
       <PromptEditor
         mode="overview"
         value={template}
@@ -165,6 +170,7 @@ export function OverviewAI({
         )}
         {running && <RequestTimer />}
       </div>
+      {running && <DraftOutput text={generation.draft} />}
       {error && <p role="alert">{error}</p>}
       {answer && (
         <article className="overview-answer">

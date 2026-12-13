@@ -132,6 +132,17 @@ async function bridge(
           invoke: async (command: string, args: Record<string, unknown>) => {
             calls.push(command);
             if (command === "preferences_load" || command === "preferences_save") return null;
+            if (["overview_run", "explanation_run", "quiz_generate"].includes(command)) {
+              const { generation } = (args.connection ??
+                (args.request as { connection?: unknown })?.connection ??
+                {}) as { generation?: { stream: boolean } };
+              if (generation?.stream) {
+                Object.assign(window, { generation });
+                (args.progress as { onmessage: (value: unknown) => void }).onmessage(
+                  command === "quiz_generate" ? { received: 1234 } : { delta: "流式测试片段" },
+                );
+              }
+            }
             if (command === "overview_run") {
               Object.assign(window, { overviewRequest: args });
               if (options.explanationDelay)
@@ -1215,7 +1226,7 @@ test("quiz waits for answers, grades the final choices, and retries locally", as
 test("shares local API settings with quizzes and forgets the key on address change", async ({
   page,
 }) => {
-  await bridge(page, { missingCli: true });
+  await bridge(page, { missingCli: true, explanationDelay: 600 });
   await open(page, false);
   await page.getByRole("button", { name: "AI 解释", exact: true }).click();
   await page.getByLabel("API 基础地址").fill("http://example.com/v1");
@@ -1224,7 +1235,13 @@ test("shares local API settings with quizzes and forgets the key on address chan
   await expect(generate).toBeDisabled();
   await page.getByLabel("API 基础地址").fill("http://localhost:9000/v1");
   await page.getByLabel("API 密钥（可选）").fill("synthetic-secret");
+  await page.getByLabel("推理深度").selectOption("medium");
+  await page.getByLabel("流式输出").check();
   await generate.click();
+  await expect(page.locator("[data-stream]")).toHaveText("流式测试片段");
+  expect(
+    await page.evaluate(() => (window as unknown as { generation: unknown }).generation),
+  ).toEqual({ effort: "medium", stream: true });
   await expect(page.getByRole("region", { name: "生成的解释" })).toContainText("OpenAI 兼容 API");
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("synthetic-secret");
   await page.getByRole("button", { name: "关闭解释" }).click();
@@ -1234,7 +1251,15 @@ test("shares local API settings with quizzes and forgets the key on address chan
   await expect(page.getByLabel("API 密钥（可选）")).toHaveValue("synthetic-secret");
   await page.getByLabel("API 基础地址").fill("http://127.0.0.1:1234/v1");
   await expect(page.getByLabel("API 密钥（可选）")).toHaveValue("");
+  await page.getByLabel("推理深度").selectOption("low");
+  await page.getByLabel("流式接收").check();
   await page.getByRole("button", { name: "生成测验", exact: true }).click();
+  await expect(page.locator("[data-quiz-stream]")).toContainText("1234 字节");
+  await expect(page.locator("[data-stream]")).toHaveCount(0);
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  expect(
+    await page.evaluate(() => (window as unknown as { generation: unknown }).generation),
+  ).toEqual({ effort: "low", stream: true });
   await expect(page.getByRole("radio").first()).toBeVisible();
 });
 
@@ -1324,9 +1349,12 @@ test("a new overview scope cancels its pending model answer", async ({ page }) =
   await startComparison(page);
   await page.getByRole("button", { name: "AI 综述", exact: true }).click();
   await page.getByLabel("模型名称").fill("fixture-model");
+  await page.getByLabel("流式输出").check();
   await page.getByRole("button", { name: "生成综述" }).click();
+  await expect(page.locator("[data-stream]")).toHaveText("流式测试片段");
   await expect(page.getByRole("timer")).toContainText("请求时限 120 秒");
   await page.getByLabel("搜索变更路径").fill("withdraw");
+  await expect(page.locator("[data-stream]")).toHaveCount(0);
   await expect(page.getByRole("timer")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "生成综述" })).toBeEnabled();
   await page.waitForTimeout(600);

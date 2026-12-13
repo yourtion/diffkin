@@ -127,3 +127,17 @@
   display: flex;
   align-items: center;
 }
+.generation-fields,
+.generation-fields > label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.generation-fields {
+  gap: 12px;
+  margin-block: 6px;
+}
+.generation-fields input[type="checkbox"] {
+  width: auto;
+}
