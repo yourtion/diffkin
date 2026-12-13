@@ -204,6 +204,7 @@ fn main() {
             explanation_commands::brief_cache_clear,
             explanation_commands::brief_rollup,
             brief_rules::brief_rules,
+            explanation_commands::overview_references,
             explanation_commands::brief_prepare,
             explanation_commands::brief_run,
             explanation_commands::review_quiz_prepare,

@@ -43,3 +43,19 @@ python3 scripts/native-review-run.py "$BASE_URL" "$MODEL" --service-id "$SERVICE
 `--dependencies` 在两份项目差异之外加入 README、Cargo.lock、生成物和受项目规则排除的文件。脚本检查生成物可临时恢复、读取项目规则、按目录分批时背景标记默认只出现一次，开启重复发送后出现两次。按依赖合并后还检查版本号和文档标记存在，校验和及忽略标记缺席。再次预览和清除缓存均通过界面执行。
 
 本轮项目差异流程耗时 61.4 秒。按目录预览为两批，切换依赖后实际发送一批，再次预览复用一批。6 处引用均可定位，清除缓存后恢复一批待发送。
+
+## 跨入口共享范围
+
+同一比较的速览、综述、解释和测验共享[文件选择](../usage.md#ai-文件范围)。以下三条验收命令需要先按上文检查服务。它们会向模型发送两份项目差异，其中依赖分批另含合成背景。
+
+```sh
+python3 scripts/native-review-run.py "$BASE_URL" "$MODEL" --service-id "$SERVICE_ID" --stream-protocol responses --dependencies
+python3 scripts/native-review-run.py "$BASE_URL" "$MODEL" --service-id "$SERVICE_ID" --stream-protocol responses --reading-only
+python3 scripts/native-review-run.py "$BASE_URL" "$MODEL" --service-id "$SERVICE_ID" --stream-protocol responses
+```
+
+- 依赖分批流程只发送速览请求。核对同一快照的跨文件测验预览只取两个审查文件，综述预览可见 README 标记和锁文件版本。两个预览都排除生成物以及项目规则命中的 extra.ts。切到文件索引后，单文件解释和测验不为 extra.ts 准备发送预览。
+- 阅读流程单独请求综述和单文件解释。本次方舟复测中，界面首次显示流式内容分别用时 9.15 秒和 50.36 秒。两处均显示服务端用量，打开了 3 处解释引用。
+- 完整复核流程从比较到分享预览共用 116.6 秒，核对了 8 处速览引用，测验有 7 道有效题。测验接收阶段未显示答案正文，出题后可见用量。交卷、证据、争议标记、重答和脱敏分享预览均通过。以上为单次界面观察。
+
+Playwright 另覆盖取消勾选后检查综述请求和跨文件自测来源、敏感文件重命名、恢复单文件测验，以及两个仓库内路径和文件 ID 相同的隔离场景。界面测试的模拟请求与上述原生服务请求分开执行。

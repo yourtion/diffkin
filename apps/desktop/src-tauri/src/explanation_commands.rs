@@ -331,3 +331,21 @@ pub fn brief_rollup(
     *active = Some(Arc::new(next));
     Ok(preview)
 }
+
+#[tauri::command]
+pub async fn overview_references(
+    sources: Vec<diffkin_domain::BriefSource>,
+    state: State<'_, Shared>,
+) -> Result<std::collections::BTreeMap<String, Vec<serde_json::Value>>, RepositoryError> {
+    let worker = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let token = AtomicBool::new(false);
+        diffkin_explanation::brief::references(
+            &sources,
+            |source| read_frozen(&worker, &source.snapshot_id, &source.file_id, &token),
+            &token,
+        )
+    })
+    .await
+    .map_err(internal)?
+}

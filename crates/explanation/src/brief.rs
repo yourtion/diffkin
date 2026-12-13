@@ -102,6 +102,37 @@ impl Draft {
     }
 }
 
+pub fn references(
+    sources: &[BriefSource],
+    mut read: impl FnMut(&BriefSource) -> Result<std::sync::Arc<FileAnalysis>, RepositoryError>,
+    cancel: &AtomicBool,
+) -> Result<BTreeMap<String, Vec<Value>>, RepositoryError> {
+    if sources.len() > 2000 {
+        return Err(invalid("请选择至多 2000 个上下文文件"));
+    }
+    let mut refs: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut total = 0;
+    for source in sources {
+        check(cancel)?;
+        let file = read(source)?;
+        if file.file.summary.id != source.file_id
+            || file.file.before_truncated
+            || file.file.after_truncated
+        {
+            return Err(invalid("上下文不完整，请移除或改为审查"));
+        }
+        let item = context::reference(&file)?;
+        total += item.to_string().len() + 1;
+        if total > 16384 {
+            return Err(invalid("上下文超过 16 KiB，请减少上下文文件"));
+        }
+        refs.entry(source.snapshot_id.clone())
+            .or_default()
+            .push(item);
+    }
+    Ok(refs)
+}
+
 pub fn prepare(
     options: BriefOptions,
     mut read: impl FnMut(&BriefSource) -> Result<std::sync::Arc<FileAnalysis>, RepositoryError>,
@@ -162,37 +193,23 @@ pub fn prepare(
     };
     // Sort indices, never renumber citations. Only selected, analyzable paths
     // may enter the cross-batch map. Keep separate snapshots isolated.
-    let mut refs: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let selected = prepared
         .options
         .sources
         .iter()
         .map(|s| &s.snapshot_id)
         .collect::<HashSet<_>>();
-    let mut total = 0;
-    for source in &prepared.options.context {
-        check(cancel)?;
-        if !selected.contains(&source.snapshot_id) {
-            return Err(invalid(
-                "同一仓库内请至少选择一个审查文件，或取消该仓库上下文",
-            ));
-        }
-        let file = read(source)?;
-        if file.file.summary.id != source.file_id
-            || file.file.before_truncated
-            || file.file.after_truncated
-        {
-            return Err(invalid("上下文不完整，请移除或改为审查"));
-        }
-        let item = context::reference(&file)?;
-        total += item.to_string().len() + 1;
-        if total > 16384 {
-            return Err(invalid("上下文超过 16 KiB，请减少上下文文件"));
-        }
-        refs.entry(source.snapshot_id.clone())
-            .or_default()
-            .push(item);
+    if prepared
+        .options
+        .context
+        .iter()
+        .any(|s| !selected.contains(&s.snapshot_id))
+    {
+        return Err(invalid(
+            "同一仓库内请至少选择一个审查文件，或取消该仓库上下文",
+        ));
     }
+    let mut refs = references(&prepared.options.context, &mut read, cancel)?;
     let dependencies = prepared.options.by_dependency;
     let count = prepared.options.sources.len();
     let mut sizes = vec![0; count];

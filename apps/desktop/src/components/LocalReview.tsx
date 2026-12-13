@@ -1,3 +1,4 @@
+import { BriefScope, useScopeRows, usePolicy } from "./BriefScope";
 import { useMemo, useState } from "react";
 import type {
   IndexState,
@@ -123,7 +124,10 @@ export function LocalReview({
   const [latest, setLatest] = useState<{ scope: string; group: string; score: QuizScore } | null>(
     null,
   );
-  const score = latest?.scope === scope ? latest.score : null;
+  const rows = useScopeRows(matches);
+  const quizScope = JSON.stringify([scope, usePolicy().current.revision]);
+  const included = new Set(rows.filter((row) => row.included).map((row) => row.entry));
+  const score = latest?.scope === quizScope ? latest.score : null;
   const [group, setGroup] = useState("");
   const [status, setStatus] = useState("");
   const [location, setLocation] = useState({ scope: "", page: 0 });
@@ -313,12 +317,15 @@ export function LocalReview({
         <ReviewBrief key={scope} entries={matches} api={api} cache={cache} />
       )}
       {tab === "quiz" && !settingsOpen && (
-        <ReviewQuiz
-          key={scope}
-          blocks={blocks}
-          groups={groups}
-          onScore={(group, score) => setLatest(score ? { scope, group, score } : null)}
-        />
+        <>
+          <BriefScope rows={rows} />
+          <ReviewQuiz
+            key={quizScope}
+            blocks={blocks.filter((block) => included.has(block.entry))}
+            groups={groups}
+            onScore={(group, score) => setLatest(score ? { scope: quizScope, group, score } : null)}
+          />
+        </>
       )}
       {tab !== "brief" && tab !== "quiz" && !items.length && (
         <p className="overview-empty">

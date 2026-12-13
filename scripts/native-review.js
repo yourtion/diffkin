@@ -136,6 +136,7 @@
           await click(action, panel);
           await wait(() => find(answer + ', [role="alert"], output.notice', panel), 130000);
           check(first > 0 && !!find(answer, panel) && !find("[data-stream]", panel));
+          report[stageName + "Usage"] = !!find("[data-model-usage]", panel);
           return first;
         } finally {
           observer.disconnect();
@@ -386,6 +387,37 @@
       await wait(() => brief.textContent.includes("已清除本次会话"));
       await click("准备发送预览", brief);
       await wait(() => button("确认发送 1 批", brief));
+      await stage("shared-scope");
+      await click("跨文件自测");
+      await click("准备自测预览");
+      const selected = await wait(() =>
+        find('.explanation-panel[aria-label="跨文件自测"] .explanation-preview'),
+      );
+      check(
+        selected.textContent.includes("LocalReview.tsx") &&
+          selected.textContent.includes("ReviewShare.tsx") &&
+          !/OMIT_ME|SHARE_CONTEXT|demo.generated|extra.ts|Cargo.lock|README.md/.test(
+            selected.textContent,
+          ),
+      );
+      await click("影响范围");
+      await click("AI 综述");
+      const overview = await wait(() => find(".overview-ai pre"));
+      check(
+        overview.textContent.includes("SHARE_CONTEXT") &&
+          overview.textContent.includes("1.2.3") &&
+          !/OMIT_ME|demo.generated|extra.ts/.test(overview.textContent),
+      );
+      await click("关闭综述");
+      await click("文件索引");
+      await click("对照 extra.ts");
+      for (const action of ["AI 解释", "变更测验"]) {
+        await click(action);
+        const panel = await wait(() => find("aside.explanation-panel"));
+        await wait(() => panel.textContent.includes("未纳入 AI 审查"));
+        check(!find(".explanation-preview", panel));
+        await click(action === "AI 解释" ? "关闭解释" : "关闭测验", panel);
+      }
       report.complete = true;
       report.stage = "reuse-done";
       return;
@@ -427,6 +459,7 @@
     // Eight questions allow up to 120 + 8 × 20 seconds in the backend.
     await wait(() => find('.quiz-sheet, [role="alert"], output.notice', quiz), 290000);
     check(find(".quiz-sheet", quiz));
+    report.quizUsage = !!find("[data-model-usage]", quiz);
     await stage("score");
     const count = await answer(quiz, false);
     report.questions = count;

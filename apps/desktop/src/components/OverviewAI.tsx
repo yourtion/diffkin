@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { BriefScope, usePolicy, useScopeRows } from "./BriefScope";
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { OverviewContext, OverviewAnswer } from "@diffkin/protocol";
 import { message, type DiffkinClient } from "../lib/client";
 import type { FileAnalysisCache } from "../lib/file-analysis-cache";
@@ -11,17 +13,34 @@ import { ApiFields, useApiConnection } from "./ApiFields";
 import { PromptEditor } from "./PromptEditor";
 import { readExcerpt, shorten, statusNames, type Entry } from "../lib/overview";
 
-export function OverviewAI({
-  entries,
-  scope,
-  api,
-  cache,
-}: {
+type Props = {
   entries: Entry[];
   scope: string;
   api: DiffkinClient;
   cache: FileAnalysisCache;
-}) {
+};
+export function OverviewAI(props: Props) {
+  const rows = useScopeRows(props.entries);
+  const policy = usePolicy();
+  return (
+    <section className="overview-ai" aria-label="AI 变更综述">
+      <h3>AI 变更综述</h3>
+      <BriefScope rows={rows} />
+      {rows.some((r) => r.included) ? (
+        <OverviewForm key={policy.current.revision} {...props} rows={rows} />
+      ) : (
+        <p>当前没有可审查文件，请调整 AI 文件范围。</p>
+      )}
+    </section>
+  );
+}
+function OverviewForm({
+  rows,
+  scope,
+  api,
+  cache,
+}: Props & { rows: ReturnType<typeof useScopeRows> }) {
+  const entries = useMemo(() => rows.filter((r) => r.included).map((r) => r.entry), [rows]);
   const connection = useApiConnection();
   const generation = useGeneration();
   const [template, setTemplate] = useState(() => savedPrompt("overview"));
@@ -77,6 +96,22 @@ export function OverviewAI({
           diff.push(label + " · 差异摘录不可用");
         }
       }
+      if (controller.signal.aborted) return;
+      const snapshots = new Set(entries.map((e) => e.snapshot.id));
+      const background = rows.filter((r) => r.context && snapshots.has(r.entry.snapshot.id));
+      if (background.length) {
+        const labels = new Map(
+          background.map(({ entry: e }) => [e.snapshot.id, e.repository.label]),
+        );
+        const refs = await invoke<Record<string, unknown[]>>("overview_references", {
+          sources: background.map(({ entry: e }) => ({
+            snapshotId: e.snapshot.id,
+            fileId: e.file.id,
+          })),
+        });
+        for (const [id, items] of Object.entries(refs))
+          diff.push("仅供背景，不作证据 " + labels.get(id) + "\n" + JSON.stringify(items));
+      }
       if (!controller.signal.aborted)
         setContext({
           scope: shorten(scope, 2000),
@@ -85,9 +120,11 @@ export function OverviewAI({
           diff: diff.join("\n\n"),
         });
     }
-    void prepare();
+    void prepare().catch((e) => {
+      if (!controller.signal.aborted) setError(message(e));
+    });
     return () => controller.abort();
-  }, [entries, scope, api, cache]);
+  }, [entries, scope, api, cache, rows]);
   useEffect(
     () => () => {
       if (job.current) void explanationClient.cancel(job.current).catch(() => {});
@@ -123,8 +160,7 @@ export function OverviewAI({
     }
   }
   return (
-    <section className="overview-ai" aria-label="AI 变更综述">
-      <h3>AI 变更综述</h3>
+    <>
       {context ? (
         <>
           <p>{context.scope}</p>
@@ -135,7 +171,7 @@ export function OverviewAI({
           </details>
         </>
       ) : (
-        <p>正在整理当前范围的冻结差异…</p>
+        !error && <p>正在整理当前范围的冻结差异…</p>
       )}
       <ApiFields connection={connection} disabled={running} collapsible />
       <GenerationFields generation={generation} disabled={running} />
@@ -170,6 +206,7 @@ export function OverviewAI({
         )}
         {running && <RequestTimer />}
       </div>
+      {generation.usageLabel}
       {running && <DraftOutput text={generation.draft} />}
       {error && <p role="alert">{error}</p>}
       {answer && (
@@ -183,6 +220,6 @@ export function OverviewAI({
           </ul>
         </article>
       )}
-    </section>
+    </>
   );
 }

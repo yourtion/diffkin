@@ -4,18 +4,30 @@ import type { ModelProgress } from "../lib/explanation-client";
 
 export function useGeneration() {
   const [options, setOptions] = useState<GenerationOptions>({ stream: false, effort: null });
+  const [usage, setUsage] = useState<ModelProgress>({});
+  const usageLabel =
+    usage.inputTokens !== undefined && usage.outputTokens !== undefined ? (
+      <p data-model-usage>
+        输入 {usage.inputTokens} · 输出 {usage.outputTokens} token
+        {usage.cached !== undefined && " · 前缀命中 " + usage.cached + " token"}
+      </p>
+    ) : null;
   const [draft, setDraft] = useState("");
   const [received, setReceived] = useState(0);
   function start(current: () => boolean) {
+    setUsage({});
     setDraft("");
     setReceived(0);
-    return ({ delta, received }: ModelProgress) => {
+    return ({ delta, received, inputTokens, outputTokens, cached }: ModelProgress) => {
       if (!current()) return;
+      if (inputTokens !== undefined && outputTokens !== undefined)
+        setUsage((prev) => ({ ...prev, inputTokens, outputTokens }));
+      if (cached !== undefined) setUsage((prev) => ({ ...prev, cached }));
       if (delta) setDraft((previous) => (previous + delta).slice(-1200));
       if (received !== undefined) setReceived(received);
     };
   }
-  return { options, setOptions, draft, received, start };
+  return { options, setOptions, draft, received, start, usageLabel };
 }
 export function GenerationFields({
   generation,

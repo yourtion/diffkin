@@ -106,7 +106,7 @@ flowchart LR
 
 ## 6. ① 速览（Brief）：30 秒看懂这次改动
 
-开发分支的速览、综述、解释与测验支持 Chat Completions 和 Responses，均可选择推理深度和流式输出。速览另可按目录分批，或启用[依赖分批与增量复核](acceptance/dependency-review.md)。测验在生成阶段只显示接收进度，避免暴露答案。详见[协议边界、分批策略与实测数据](acceptance/openai-protocols.md)。
+开发分支的速览、综述、解释与测验支持 Chat Completions 和 Responses，均可选择推理深度和流式输出。各入口共享[AI 文件范围](usage.md#ai-文件范围)和服务返回的 token 用量显示。速览另可按目录分批，或启用[依赖分批与增量复核](acceptance/dependency-review.md)。测验在生成阶段只显示接收进度和数字用量，避免暴露答案。详见[协议边界、分批策略与实测数据](acceptance/openai-protocols.md)。
 
 ### 6.1 页面结构
 

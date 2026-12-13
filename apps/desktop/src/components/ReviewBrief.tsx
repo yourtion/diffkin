@@ -12,24 +12,12 @@ import { GenerationFields, useGeneration, DraftOutput } from "./Generation";
 import { RequestTimer } from "./RequestTimer";
 import { Evidence } from "./Evidence";
 
-import { BriefScope, scopeRows, projectRules } from "./BriefScope";
+import { BriefScope, useScopeRows, usePolicy } from "./BriefScope";
 type Props = { entries: Entry[]; api: DiffkinClient; cache: FileAnalysisCache };
 type Result = BriefAnswer | string;
 export function ReviewBrief({ entries: all, api, cache }: Props) {
-  const [choices, setChoices] = useState<Record<string, boolean | "context">>({});
-  const [rules, setRules] = useState<Record<string, string> | null>(null);
-  const rows = scopeRows(all, choices, rules ?? {});
-  async function loadRules() {
-    invalidate();
-    setBusy("读取项目规则…");
-    try {
-      setRules(await projectRules(all));
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setBusy("");
-    }
-  }
+  const rows = useScopeRows(all);
+  const { current: policy } = usePolicy();
   const entries = rows.filter((row) => row.included).map((row) => row.entry);
   const [responses, setResponses] = useState(false);
   const [grouping, setGrouping] = useState<"size" | "directory" | "dependencies">("size");
@@ -78,7 +66,13 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
     current.current = null;
     if (id) void explanationClient.cancel(id).catch(() => {});
   }
-  useEffect(() => stop, []);
+  useEffect(() => stop, [policy.revision]);
+  const [revision, setRevision] = useState(policy.revision);
+  if (revision !== policy.revision) {
+    setRevision(policy.revision);
+    setBusy("");
+    invalidate();
+  }
   function invalidate() {
     setCacheStatus("");
     setPreview(null);
@@ -377,45 +371,7 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
           }}
         />
       </div>
-      <div>
-        <button disabled={disabled} onClick={() => void loadRules()}>
-          读取项目规则
-        </button>
-        {rules && (
-          <>
-            {" "}
-            已匹配 {Object.values(rules).filter(Boolean).length} 项{" "}
-            <button
-              disabled={disabled}
-              onClick={() => {
-                invalidate();
-                setRules(null);
-              }}
-            >
-              停用项目规则
-            </button>
-          </>
-        )}
-        {Object.keys(choices).length > 0 && (
-          <button
-            disabled={disabled}
-            onClick={() => {
-              invalidate();
-              setChoices({});
-            }}
-          >
-            清除临时选择
-          </button>
-        )}
-      </div>
-      <BriefScope
-        rows={rows}
-        disabled={disabled}
-        choose={(key, value) => {
-          invalidate();
-          setChoices({ ...choices, [key]: value });
-        }}
-      />
+      <BriefScope rows={rows} disabled={disabled} />
       <p>
         当前范围 {entries.length}{" "}
         个文件。预览只在本机生成，确认后会发送相对路径、意图和冻结差异。模型判断需人工核实。

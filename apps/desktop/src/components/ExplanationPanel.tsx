@@ -1,3 +1,4 @@
+import { BriefScope, usePolicy } from "./BriefScope";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   AnalysisResult,
@@ -43,6 +44,8 @@ export function ExplanationPanel({
   initialRawStart,
   onClose,
 }: Props) {
+  const { index, current } = usePolicy();
+  const row = index.get(JSON.stringify([comparisonId, fileId]));
   const chunks = useMemo(() => changedBlocks(analysis), [analysis]);
   const [target, setTarget] = useState(() => {
     if (mode === "quiz") return "file";
@@ -60,32 +63,47 @@ export function ExplanationPanel({
         <h2>{title}</h2>
         <button onClick={onClose}>{mode === "quiz" ? "关闭测验" : "关闭解释"}</button>
       </div>
-      {initialRawStart !== undefined ? (
-        <p>{chunks.find((chunk) => chunk.start === initialRawStart)?.label}</p>
+      {row && <BriefScope rows={[row]} />}
+      {!row?.included ? (
+        <p>
+          {!row
+            ? "等待文件清单，暂不可发送。"
+            : row.blocked
+              ? "敏感路径已拦截，不能发送。"
+              : "此文件未纳入 AI 审查。请在 AI 文件范围中勾选后再继续。"}
+        </p>
       ) : (
-        <label>
-          {mode === "quiz" ? "测验范围" : "解释范围"}
-          <select value={target} onChange={(e) => setTarget(e.target.value)}>
-            {mode === "explain" && event && <option value="event">所选变化 · {event.title}</option>}
-            {chunks.map((chunk) => (
-              <option key={chunk.start} value={`raw:${chunk.start}`}>
-                {chunk.label}
-              </option>
-            ))}
-            <option value="file">整个文件的变化</option>
-          </select>
-        </label>
+        <>
+          {initialRawStart !== undefined ? (
+            <p>{chunks.find((chunk) => chunk.start === initialRawStart)?.label}</p>
+          ) : (
+            <label>
+              {mode === "quiz" ? "测验范围" : "解释范围"}
+              <select value={target} onChange={(e) => setTarget(e.target.value)}>
+                {mode === "explain" && event && (
+                  <option value="event">所选变化 · {event.title}</option>
+                )}
+                {chunks.map((chunk) => (
+                  <option key={chunk.start} value={`raw:${chunk.start}`}>
+                    {chunk.label}
+                  </option>
+                ))}
+                <option value="file">整个文件的变化</option>
+              </select>
+            </label>
+          )}
+          <ExplanationForm
+            key={JSON.stringify([target, current.revision])}
+            mode={mode}
+            comparisonId={comparisonId}
+            fileId={fileId}
+            eventId={target === "event" ? event!.id : null}
+            rawStart={target.startsWith("raw:") ? Number(target.slice(4)) : null}
+            preferred={preferred}
+            onPreferred={setPreferred}
+          />
+        </>
       )}
-      <ExplanationForm
-        key={target}
-        mode={mode}
-        comparisonId={comparisonId}
-        fileId={fileId}
-        eventId={target === "event" ? event!.id : null}
-        rawStart={target.startsWith("raw:") ? Number(target.slice(4)) : null}
-        preferred={preferred}
-        onPreferred={setPreferred}
-      />
     </aside>
   );
 }
@@ -322,6 +340,7 @@ function ExplanationForm(props: FormProps) {
             道。仅对有效且无争议的题目计分。
           </p>
         )}
+        {generation.usageLabel}
         <QuizSheet
           onScore={onScore}
           key={result.jobId}
@@ -459,6 +478,7 @@ function ExplanationForm(props: FormProps) {
           </div>
         </>
       )}
+      {generation.usageLabel}
       {running && mode === "explain" && <DraftOutput text={generation.draft} />}
       {!prepared && !error && <output>正在准备冻结源码…</output>}
       {error && <output className="notice">{error}</output>}

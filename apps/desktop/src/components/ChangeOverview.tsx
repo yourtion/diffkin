@@ -252,7 +252,7 @@ export function ChangeOverview({
     directory || "全部目录",
     status ? statusNames[status] : "全部类型",
     reviewFilter && (reviewFilter === "reviewed" ? "已审查" : "未审查"),
-    query && "路径搜索 " + query,
+    query && "已筛选路径",
     entries.length < total && "当前仅包含部分清单",
   ]
     .filter(Boolean)

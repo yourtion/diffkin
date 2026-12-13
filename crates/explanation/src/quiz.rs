@@ -327,6 +327,13 @@ pub fn generate_quiz_with_progress(
         if let Some(delta) = event["delta"].as_str() {
             received.set(received.get() + delta.len());
             progress(json!({"received":received.get()}));
+        } else if let (Some(input), Some(output)) = (
+            event["inputTokens"].as_u64(),
+            event["outputTokens"].as_u64(),
+        ) {
+            progress(json!({"inputTokens":input,"outputTokens":output}));
+        } else if let Some(n) = event["cached"].as_u64() {
+            progress(json!({"cached":n}));
         }
     };
     let value = generate(
@@ -479,7 +486,7 @@ mod tests {
             let items:Vec<_>=(1..=3).map(|i|json!({"prompt":format!("题目{i}"),"correct":"私有答案","distractors":["a","b","c"],"explanation":"解题过程","evidenceIds":[1]})).collect();
             let data = json!({"questions":items}).to_string();
             let chunk = |text: &str| json!({"choices":[{"delta":{"content":text}}]}).to_string();
-            let end = json!({"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens_details":{"cached_tokens":38}}});
+            let end = json!({"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":38}}});
             let payload = format!(
                 "data: {}\n\ndata: {}\n\ndata: {end}\n\ndata: [DONE]\n\n",
                 chunk(&data[..1]),
@@ -514,7 +521,9 @@ mod tests {
             events.into_inner(),
             [
                 json!({"received":1}),
-                json!({"received":server.join().unwrap()})
+                json!({"received":server.join().unwrap()}),
+                json!({"inputTokens":100,"outputTokens":20}),
+                json!({"cached":38})
             ]
         );
     }

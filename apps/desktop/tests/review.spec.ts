@@ -90,6 +90,7 @@ const result: FileAnalysis = {
 async function bridge(
   page: Page,
   options: {
+    sensitiveRename?: boolean;
     multipleQuizFiles?: boolean;
     briefDelay?: number;
     reviewDelay?: number;
@@ -112,6 +113,7 @@ async function bridge(
 ) {
   await page.addInitScript(
     ({ manifest, result, options }) => {
+      if (options.sensitiveRename) manifest.files[0].oldPath = ".env.local";
       if (options.count)
         manifest = {
           ...manifest,
@@ -138,6 +140,11 @@ async function bridge(
                 {}) as { generation?: { stream: boolean } };
               if (generation?.stream) {
                 Object.assign(window, { generation });
+                (args.progress as { onmessage: (value: unknown) => void }).onmessage({
+                  inputTokens: 83,
+                  outputTokens: 27,
+                });
+
                 (args.progress as { onmessage: (value: unknown) => void }).onmessage(
                   command === "quiz_generate" ? { received: 1234 } : { delta: "流式测试片段" },
                 );
@@ -1269,6 +1276,7 @@ test("shares local API settings with quizzes and forgets the key on address chan
   ).toEqual({ effort: "medium", stream: true });
   await expect(page.getByRole("region", { name: "生成的解释" })).toContainText("OpenAI 兼容 API");
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("synthetic-secret");
+  await expect(page.locator("[data-model-usage]")).toContainText("输入 83 · 输出 27 token");
   await page.getByRole("button", { name: "关闭解释" }).click();
   await page.getByRole("button", { name: "变更测验", exact: true }).click();
   await page.getByText("API 设置 · fixture-model", { exact: true }).click();
@@ -1280,6 +1288,7 @@ test("shares local API settings with quizzes and forgets the key on address chan
   await page.getByLabel("流式接收").check();
   await page.getByRole("button", { name: "生成测验", exact: true }).click();
   await expect(page.locator("[data-quiz-stream]")).toContainText("1234 字节");
+  await expect(page.locator("[data-model-usage]")).toContainText("输入 83 · 输出 27 token");
   await expect(page.locator("[data-stream]")).toHaveCount(0);
   await expect(page.getByRole("radio")).toHaveCount(0);
   expect(
@@ -1905,4 +1914,71 @@ test("brief scope invalidates the preview and excludes unchecked sources", async
         (window as unknown as { briefOptions: { sources: unknown[] } }).briefOptions.sources.length,
     ),
   ).toBe((await boxes.count()) - 1);
+});
+
+test("AI scope applies across overview, quizzes and file explanation without hiding local diff", async ({
+  page,
+}) => {
+  await bridge(page, { multipleQuizFiles: true });
+  await startComparison(page);
+  await page.getByRole("button", { name: "本地复核", exact: true }).click();
+  const review = page.locator(".local-review");
+  await expect(review).toContainText("全局索引 2/2");
+  await review.getByRole("button", { name: "AI 速览", exact: true }).click();
+  await review.locator(".brief-scope summary").click();
+  await review.locator(".brief-scope input").first().uncheck();
+  await review.getByRole("button", { name: "跨文件自测" }).click();
+  await expect(review).toContainText("可选 1 个文件");
+  await review.getByText("准备自测预览").click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { reviewSources: unknown }).reviewSources),
+    )
+    .toMatchObject([{ fileId: "second" }]);
+  await page.getByRole("button", { name: "影响范围", exact: true }).click();
+  await page.getByRole("button", { name: "AI 综述", exact: true }).click();
+  const overview = page.locator(".overview-ai");
+  await expect(overview.locator("pre").first()).toContainText("src/other.ts");
+  await expect(overview.locator("pre").first()).not.toContainText("withdraw.ts");
+  await overview.getByLabel("API 基础地址").fill("https://models.example/v1");
+  await overview.getByLabel("模型名称").fill("test-model");
+  await overview.getByRole("button", { name: "生成综述" }).click();
+  await expect(overview).toContainText("两个模块联动修改");
+  expect(
+    await page.evaluate(() =>
+      JSON.stringify((window as unknown as { overviewRequest: unknown }).overviewRequest),
+    ),
+  ).not.toContain("withdraw.ts");
+  await page.getByRole("button", { name: "关闭综述" }).click();
+  await openOverviewFile(page, "src/withdraw.ts");
+  await expect(page.locator(".file-heading h2")).toHaveText("src/withdraw.ts");
+  for (const name of ["AI 解释", "变更测验"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    const panel = page.locator("aside.explanation-panel");
+    await expect(panel).toContainText("未纳入 AI 审查");
+    await expect(panel.locator(".explanation-preview")).toHaveCount(0);
+    if (name === "AI 解释") await panel.getByText("关闭解释").click();
+    else {
+      await panel.locator(".brief-scope summary").click();
+      await panel.locator(".brief-scope input").check();
+      await expect(panel.locator(".explanation-preview")).toBeVisible();
+    }
+  }
+});
+
+test("sensitive rename stays blocked in overview and single-file AI", async ({ page }) => {
+  await bridge(page, { sensitiveRename: true });
+  await startComparison(page);
+  await page.getByRole("button", { name: "AI 综述", exact: true }).click();
+  const overview = page.locator(".overview-ai");
+  await overview.locator(".brief-scope summary").click();
+  await expect(overview.locator(".brief-scope input").first()).toBeDisabled();
+  await expect(overview.locator("pre").first()).toContainText("other.ts");
+  await expect(overview.locator("pre").first()).not.toContainText(".env.local");
+  await page.getByRole("button", { name: "关闭综述" }).click();
+  await openOverviewFile(page);
+  await page.getByRole("button", { name: "AI 解释", exact: true }).click();
+  const panel = page.locator("aside.explanation-panel");
+  await expect(panel).toContainText("敏感路径已拦截");
+  await expect(panel.getByText("生成解释")).toHaveCount(0);
 });

@@ -829,3 +829,24 @@ test("command services persist only a bound handle and route overview through Re
   });
   expect(JSON.stringify(request)).not.toContain("get-key");
 });
+
+test("AI file choices isolate the same path and file ID across repositories", async ({ page }) => {
+  await bridge(page);
+  await capture(page, false);
+  await page.getByRole("button", { name: "AI 综述", exact: true }).click();
+  const panel = page.getByRole("region", { name: "AI 变更综述" });
+  await panel.locator(".brief-scope summary").click();
+  await panel.getByRole("checkbox", { name: "SDK / src/shared.ts" }).uncheck();
+  const preview = panel.locator("pre").first();
+  await expect(preview).toContainText("value0 = 1");
+  await expect(preview).not.toContainText("value1 = 1");
+  await expect(preview).not.toContainText("SDK / src/shared.ts");
+  await page.getByRole("button", { name: "关闭综述" }).click();
+  await page.getByRole("button", { name: "阅读 SDK / src 的改动" }).click();
+  await page.getByRole("button", { name: "解释这段变化" }).click();
+  const explain = page.getByRole("complementary", { name: "AI 变更解释" });
+  await expect(explain).toContainText("未纳入 AI 审查");
+  await explain.locator(".brief-scope summary").click();
+  await explain.getByRole("checkbox", { name: "SDK / src/shared.ts" }).check();
+  await expect(explain).toContainText("value1 = 1");
+});

@@ -1,3 +1,4 @@
+import { FilePolicy, useFilePolicy } from "./components/BriefScope";
 /* oxlint-disable jsx-a11y/prefer-tag-over-role -- A focusable window splitter uses the ARIA separator widget, not a thematic hr. */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { SCHEMA_VERSION } from "@diffkin/protocol";
@@ -739,6 +740,14 @@ export function App({
   );
   const overviewRepos = activeWorkspace?.repositories ?? singleRepository;
   const catalog = useReviewCatalog(overviewRepos, api, manifest);
+  const policy = useFilePolicy(
+    catalog.entries,
+    JSON.stringify([
+      workspaceSession?.activeSnapshotId,
+      overviewRepos.map((repo) => [repo.repositoryId, repo.manifest?.id]),
+    ]),
+    catalog.entries.length === catalog.total,
+  );
   const checkedKeys = useMemo(
     () =>
       reviewedEntries(
@@ -782,7 +791,7 @@ export function App({
       )
     : null;
   const reviewed = selectedFile ? isReviewed(selectedFile) : false;
-  return (
+  const content = (
     <main
       className="app-shell review-shell"
       data-density={view.comfortable ? "comfortable" : "compact"}
@@ -1432,4 +1441,5 @@ export function App({
       </footer>
     </main>
   );
+  return <FilePolicy.Provider value={policy}>{content}</FilePolicy.Provider>;
 }
