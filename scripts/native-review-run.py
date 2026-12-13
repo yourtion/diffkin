@@ -66,20 +66,24 @@ def main():
     parser.add_argument('base_url')
     parser.add_argument('model')
     parser.add_argument('--stream-protocol', choices=['responses', 'chat'])
+    parser.add_argument('--service-id', help='Existing profile in the isolated benchmark app')
+    parser.add_argument('--check-service', action='store_true')
     args = parser.parse_args()
+    if args.check_service and not args.service_id:
+        parser.error('--check-service requires --service-id')
     url = urlsplit(args.base_url)
     if url.scheme != 'https' or not url.hostname or url.username is not None or url.query or url.fragment:
         parser.error('Use an HTTPS API base URL without credentials, query or fragment.')
     binary = ROOT / 'target/debug/diffkin-desktop'
     with tempfile.TemporaryDirectory(prefix='diffkin-review-') as tmp:
         repo = Path(tmp).resolve()
-        config = dict(spec=fixture(repo), baseUrl=args.base_url, model=args.model, streamProtocol=args.stream_protocol)
+        config = dict(spec=fixture(repo), baseUrl=args.base_url, model=args.model, streamProtocol=args.stream_protocol, serviceId=args.service_id, checkService=args.check_service)
         output = repo / 'result.json'
         env = dict(os.environ, DIFFKIN_LIVE_REVIEW='1', DIFFKIN_BENCH_CONFIG=json.dumps(config),
                    DIFFKIN_BENCH_OUTPUT=str(output))
-        key = getpass.getpass('API key: ').encode() if sys.stdin.isatty() else sys.stdin.buffer.read(4097)
+        key = b'' if args.service_id else (getpass.getpass('API key: ').encode() if sys.stdin.isatty() else sys.stdin.buffer.read(4097))
         key = key.rstrip(b'\r\n')
-        if not key or len(key) > 4096 or any(c < 33 or c > 126 for c in key):
+        if (not args.service_id and not key) or len(key) > 4096 or any(c < 33 or c > 126 for c in key):
             parser.error('Invalid API key input.')
         with subprocess.Popen([binary], env=env, stdin=subprocess.PIPE,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:

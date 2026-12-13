@@ -49,6 +49,7 @@ async function bridge(page: Page, delayed = false, targetPaging = false) {
           ruleVersion: "syntax-v2",
         };
       };
+      const profiles: Record<string, unknown>[] = [];
       Object.defineProperty(window, "isTauri", { value: true });
       Object.defineProperty(window, "__WORKSPACE_CALLS__", { value: calls });
       Object.defineProperty(window, "__TAURI_INTERNALS__", {
@@ -56,6 +57,25 @@ async function bridge(page: Page, delayed = false, targetPaging = false) {
           invoke: async (command: string, args: Record<string, unknown>) => {
             calls.push(command);
             if (command === "preferences_load" || command === "preferences_save") return null;
+            if (command === "ai_profiles") return [...profiles];
+            if (command === "ai_profile_save") {
+              const profile = {
+                ...(args.profile as Record<string, unknown>),
+                id: "id" + profiles.length,
+              };
+              profiles.push(profile);
+              Object.assign(window, { savedService: profile });
+              return profile;
+            }
+            if (command === "ai_profile_manage") {
+              if (args.action === "delete")
+                profiles.splice(
+                  profiles.findIndex((p) => p.id === args.id),
+                  1,
+                );
+              if (args.action === "refresh") throw new Error("凭据命令失败");
+              return;
+            }
             if (command === "cancel_job") return;
             if (command === "workspace_capture" && revision > 0 && "delayRefresh" in window) {
               await new Promise<void>((resolve) => {
@@ -755,4 +775,56 @@ test("local decisions isolate identical evidence by repository and workspace sna
   await expect(api).toHaveValue("open");
   await page.getByRole("button", { name: "刷新工作区" }).click();
   await expect(sdk).toHaveValue("open");
+});
+
+test("command services persist only a bound handle and route overview through Responses", async ({
+  page,
+}) => {
+  await bridge(page);
+  await capture(page, false);
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const panel = page.getByRole("region", { name: "本地设置" });
+  await panel.getByText("AI 服务与提示词").click();
+  await panel.getByLabel("服务名称").fill("Example");
+  await panel.getByLabel("接口协议").selectOption("responses");
+  await panel.getByLabel("凭据来源").selectOption("command");
+  await panel.getByLabel("API 基础地址").fill("https://models.example/v1");
+  await panel.getByLabel("模型名称").fill("example-model");
+  await panel.getByLabel("程序绝对路径").fill("/opt/example/get-key");
+  await panel.getByLabel("命令参数").fill("profile\nname with spaces");
+  await panel.getByRole("button", { name: "保存 API 设置" }).click();
+  await expect(panel.getByText("API 设置已保存")).toBeVisible();
+  await expect(panel.getByLabel("API 密钥")).toHaveCount(0);
+  await expect(panel.getByLabel("API 基础地址")).toHaveAttribute("readonly", "");
+  expect(
+    await page.evaluate(() => (window as unknown as { savedService: unknown }).savedService),
+  ).toMatchObject({
+    source: {
+      kind: "command",
+      program: "/opt/example/get-key",
+      args: ["profile", "name with spaces"],
+    },
+    ttlMinutes: 15,
+  });
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("get-key");
+  await panel.getByRole("button", { name: "刷新凭据" }).click();
+  await expect(panel.getByText("凭据命令失败")).toBeVisible();
+  await panel.getByRole("button", { name: "清除缓存", exact: true }).click();
+  await expect(panel.getByText("已清除缓存")).toBeVisible();
+  await panel.getByRole("button", { name: "收起设置" }).click();
+  await page.getByRole("button", { name: "AI 综述", exact: true }).click();
+  await page.getByRole("button", { name: "生成综述" }).click();
+  await expect(page.getByRole("heading", { name: "审查摘要" })).toBeVisible();
+  const request = await page.evaluate(
+    () => (window as unknown as { overviewRequest: unknown }).overviewRequest,
+  );
+  expect(request).toMatchObject({
+    connection: {
+      baseUrl: "https://models.example/v1",
+      apiKey: null,
+      profileId: "id0",
+      responses: true,
+    },
+  });
+  expect(JSON.stringify(request)).not.toContain("get-key");
 });

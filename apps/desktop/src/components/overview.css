@@ -742,3 +742,18 @@
   flex-shrink: 0;
   white-space: nowrap;
 }
+.service-settings,
+.service-settings > label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.service-settings :is(input, textarea, select) {
+  min-width: 0;
+  max-width: 100%;
+}
+.service-settings > div {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}

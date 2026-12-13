@@ -55,7 +55,11 @@ pub(super) fn generate_with(
     options: Options<'_>,
 ) -> Result<Value, RepositoryError> {
     let mut url = endpoint(&connection.base_url)?;
-    if options.is_some_and(|(o, _)| o.responses) {
+    let responses = options.map_or(connection.responses.unwrap_or(false), |(o, _)| o.responses);
+    if connection.profile_id.is_some() && connection.responses != Some(responses) {
+        return Err(invalid("请按所选服务的接口重新预览"));
+    }
+    if responses {
         url.path_segments_mut()
             .unwrap()
             .pop()
@@ -65,7 +69,7 @@ pub(super) fn generate_with(
     if model.trim().is_empty() {
         return Err(invalid("请填写模型 API 的模型名称"));
     }
-    let key = connection.api_key.as_deref().unwrap_or("");
+    let key = super::credentials::resolve(connection, model, cancel, false)?;
     if key.len() > 4096 || !key.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(invalid("API 密钥格式无效"));
     }
@@ -74,7 +78,18 @@ pub(super) fn generate_with(
         .build()
         .map_err(|_| invalid("无法启动模型 API 连接"))?;
     runtime.block_on(async {
-        let call = request(url, model, key, task, options);
+        let call = request(
+            url,
+            model,
+            &key,
+            task,
+            options,
+            responses,
+            connection
+                .profile_id
+                .as_ref()
+                .map(|_| || super::credentials::resolve(connection, model, cancel, true)),
+        );
         tokio::pin!(call);
         loop {
             if cancel.load(Ordering::Relaxed) {
@@ -96,6 +111,8 @@ async fn request(
     key: &str,
     task: ModelTask,
     options: Options<'_>,
+    responses: bool,
+    refresh: Option<impl Fn() -> Result<String, RepositoryError>>,
 ) -> Result<Value, RepositoryError> {
     let io = || RepositoryError::IoFailure {
         message: "无法连接模型 API，请检查服务地址与网络连接".into(),
@@ -117,7 +134,7 @@ async fn request(
         .timeout(task.timeout)
         .build()
         .map_err(transport)?;
-    let responses = options.is_some_and(|(o, _)| o.responses);
+
     let stream = options.is_some_and(|(o, _)| o.stream);
     let system = super::system_prompt(ExplanationProvider::Openai, task.instructions, &task.schema);
     let input = task
@@ -144,11 +161,20 @@ async fn request(
             body["reasoning_effort"] = json!(effort);
         }
     }
-    let mut request = client.post(url).json(&body);
-    if !key.is_empty() {
-        request = request.bearer_auth(key);
+    let send = |key: &str| {
+        let mut request = client.post(url.clone()).json(&body);
+        if !key.is_empty() {
+            request = request.bearer_auth(key);
+        }
+        request.send()
+    };
+    let mut response = send(key).await.map_err(transport)?;
+    if let Some(refresh) =
+        refresh.filter(|_| response.status() == reqwest::StatusCode::UNAUTHORIZED)
+    {
+        drop(response);
+        response = send(&refresh()?).await.map_err(transport)?;
     }
-    let mut response = request.send().await.map_err(transport)?;
     if !response.status().is_success() {
         return Err(invalid(format!(
             "模型 API 返回 HTTP {}，请检查地址、模型和密钥",
@@ -387,6 +413,8 @@ mod tests {
             });
             let result = generate(
                 &LocalApiConnection {
+                    profile_id: None,
+                    responses: None,
                     base_url: url,
                     api_key: None,
                 },
@@ -452,6 +480,8 @@ mod tests {
                 write!(stream,"HTTP/1.1 {status} Status\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
             });
             let connection = LocalApiConnection {
+                profile_id: None,
+                responses: None,
                 base_url: format!("http://{address}/v1"),
                 api_key: key.map(String::from),
             };

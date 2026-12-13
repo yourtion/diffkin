@@ -61,8 +61,35 @@
     throw new Error("Too many questions");
   }
   try {
-    const { spec, baseUrl, model, streamProtocol } = await control("config");
+    const { spec, baseUrl, model, streamProtocol, serviceId, checkService } =
+      await control("config");
     check(new URL(baseUrl).protocol === "https:" && !!model);
+    if (checkService) {
+      await stage("credentials");
+      await click("设置");
+      const settings = await wait(() => find(".ai-preferences"));
+      find("summary", settings).click();
+      const selector = await wait(() => find(".service-settings select", settings));
+      await wait(() => [...selector.options].some((o) => o.value === serviceId));
+      await change(selector, serviceId);
+      check(!find('input[type="password"]', settings));
+      for (const [action, status] of [
+        ["刷新凭据", "已刷新凭据"],
+        ["清除缓存", "已清除缓存"],
+        ["测试连接", "连接测试通过"],
+      ]) {
+        await stage(action);
+        await click(action, settings);
+        await wait(() => settings.textContent.includes(status), 42000);
+      }
+      report.complete = true;
+      report.stage = "verified";
+      return;
+    }
+    if (!serviceId && JSON.parse(localStorage.getItem("diffkin.ai.v1") ?? "{}").profile) {
+      // Do not send a manual test through a previously selected benchmark service.
+      localStorage.removeItem("diffkin.ai.v1");
+    }
     await stage("comparison");
     await click("开始审查");
     await wait(() => find('[aria-label="Git 仓库路径"]'));
@@ -86,15 +113,21 @@
     await change(find(".brief-settings select", brief), "openai");
     find(".request-api-settings:not([open]) summary", brief)?.click();
     const [url, id, password] = brief.querySelectorAll(".api-fields input");
-    await change(url, baseUrl);
-    await change(id, model);
-    check(password.type === "password");
-    const key = await control("live-key");
-    await change(password, key);
+    let key = "";
+    if (serviceId) {
+      check(!password && !!find("[data-service]", brief));
+    } else {
+      await change(url, baseUrl);
+      await change(id, model);
+      check(password.type === "password");
+      key = await control("live-key");
+      await change(password, key);
+    }
     await change(find(".brief-settings textarea", brief), "请复核分享时的脱敏边界，引用修改行。");
     if (streamProtocol) {
       const [, protocol, effort] = brief.querySelectorAll(".brief-settings select");
-      await change(protocol, streamProtocol);
+      if (serviceId) check(protocol.disabled && protocol.value === streamProtocol);
+      else await change(protocol, streamProtocol);
       await change(effort, "low");
       for (const box of brief.querySelectorAll('.brief-settings input[type="checkbox"]'))
         box.click();
@@ -111,9 +144,13 @@
         source.includes("ReviewShare.tsx") &&
         source.includes("LocalReview.tsx") &&
         source.includes("includePaths") &&
-        !source.includes(key),
+        (!key || !source.includes(key)),
     );
-    check(url.value === baseUrl && id.value === model && password.value === key);
+    check(
+      url.value === baseUrl &&
+        id.value === model &&
+        (serviceId ? !password : password.value === key),
+    );
     await stage("brief-send");
     await click("确认发送 1 批", brief);
     if (streamProtocol) {
@@ -150,10 +187,16 @@
       preview.open &&
         preview.textContent.includes("ReviewShare.tsx") &&
         preview.textContent.includes("LocalReview.tsx") &&
-        !preview.textContent.includes(key),
+        (!key || !preview.textContent.includes(key)),
     );
     const fields = quiz.querySelectorAll(".api-fields input");
-    check(fields[0].value === baseUrl && fields[1].value === model && fields[2].value === key);
+    check(
+      fields[0].value === baseUrl &&
+        fields[1].value === model &&
+        (serviceId
+          ? fields.length === 2 && !!find("[data-service]", quiz)
+          : fields[2].value === key),
+    );
     await stage("quiz-send");
     await click("生成测验", quiz);
     report.quizTick = await checkTimer(quiz, 280);
@@ -193,12 +236,13 @@
         data.issues.some((i) => i.rule === "R15"),
     );
     const safe = (text) =>
-      !text.includes(key) && !/\.tsx|includePaths|脱敏边界|答对|争议|quiz|score/i.test(text);
+      (!key || !text.includes(key)) &&
+      !/\.tsx|includePaths|脱敏边界|答对|争议|quiz|score/i.test(text);
     check(safe(md.textContent) && safe(json.textContent) && md.textContent.includes("R15"));
     find('input[type="checkbox"]', share).click();
     await delay();
     check(md.textContent.includes("ReviewShare.tsx") && safe(json.textContent));
-    check(!JSON.stringify(localStorage).includes(key));
+    check(!key || !JSON.stringify(localStorage).includes(key));
     report.complete = true;
     report.stage = "done";
   } catch {

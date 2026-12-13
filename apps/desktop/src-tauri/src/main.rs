@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #[cfg(feature = "native-benchmark")]
 mod benchmark;
+mod credential_commands;
 mod explanation_commands;
 mod navigation_commands;
 mod runtime;
@@ -161,6 +162,7 @@ fn main() {
         .manage(Arc::new(workspace_commands::WorkspaceRuntime::default()))
         .manage(Arc::new(validation_commands::ValidationRuntime::default()))
         .setup(|app| {
+            diffkin_explanation::credentials::init(app.path().app_data_dir()?);
             validation_commands::recover(app.handle());
             Ok(())
         })
@@ -181,6 +183,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             #[cfg(feature = "native-benchmark")]
             benchmark::benchmark_control,
+            credential_commands::ai_profiles,
+            credential_commands::ai_profile_save,
+            credential_commands::ai_profile_manage,
             settings_commands::preferences_load,
             settings_commands::preferences_save,
             navigation_commands::pick_repository_directory,

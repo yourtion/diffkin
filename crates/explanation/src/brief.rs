@@ -467,6 +467,8 @@ mod tests {
             prepared_id: brief.preview.id.clone(),
             batch: 0,
             connection: Some(LocalApiConnection {
+                profile_id: None,
+                responses: None,
                 base_url: "https://other.invalid/v1".into(),
                 api_key: None,
             }),
@@ -602,6 +604,8 @@ mod tests {
                 prepared_id: brief.preview.id.clone(),
                 batch: 0,
                 connection: Some(LocalApiConnection {
+                    profile_id: None,
+                    responses: None,
                     base_url: opts.base_url,
                     api_key: None,
                 }),
@@ -651,6 +655,8 @@ mod tests {
         opts.base_url = std::env::var("DIFFKIN_BRIEF_BASE_URL").expect("missing API address");
         opts.model = std::env::var("DIFFKIN_BRIEF_MODEL").expect("missing model");
         let connection = LocalApiConnection {
+            profile_id: None,
+            responses: None,
             base_url: opts.base_url.clone(),
             api_key: std::env::var("DIFFKIN_BRIEF_API_KEY").ok(),
         };

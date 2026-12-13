@@ -62,7 +62,7 @@ export function ReviewBrief({ entries, api, cache }: Props) {
     try {
       const prepared = await explanationClient.briefPrepare(
         {
-          responses: http && responses,
+          responses: http && (connection.profile?.responses ?? responses),
           stream: http && stream,
           effort: http ? effort : null,
           byModule,
@@ -186,8 +186,8 @@ export function ReviewBrief({ entries, api, cache }: Props) {
             <label>
               速览接口
               <select
-                value={responses ? "responses" : "chat"}
-                disabled={disabled}
+                value={(connection.profile?.responses ?? responses) ? "responses" : "chat"}
+                disabled={disabled || !!connection.profile}
                 onChange={(e) => setResponses(e.target.value === "responses")}
               >
                 <option value="chat">Chat Completions</option>

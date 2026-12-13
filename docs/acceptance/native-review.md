@@ -42,3 +42,16 @@ macOS 原生 Tauri 窗口加载生产前端，由脚本操作界面。使用方�
 - Chat Completions 从发送到正文首次可见约 29.8 秒，约 46.7 秒进入引用核对，8 条引用有效。自测约 102 秒，8 题。交卷、争议、错题重答和分享预览通过，全程 177.2 秒。
 
 耗时采用脚本观察到的 UI 阶段差值，包含轮询和渲染。两组各一次，模型输出长度不同，未验证所有风险的召回率。与此前默认档验收相比同时调整了推理档位、输出方式和提示词，不能只归因于协议选择或缓存。
+
+## 2026-12-13 外部凭据与重启验证
+
+在隔离的 `dev.diffkin.benchmark` 测试配置中准备一个已保存的命令服务，选用 Responses、方舟 Agent Plan 和 15 分钟缓存。测试服务的配置参数见[使用指南](../usage.md#方舟-agent-plan-示例)。测试标识与普通应用不同，服务 ID 也独立。下列两次启动都不读取标准输入中的 Key。
+
+```sh
+python3 scripts/native-review-run.py "$BASE_URL" "$MODEL" --service-id "$SERVICE_ID" --check-service
+python3 scripts/native-review-run.py "$BASE_URL" "$MODEL" --service-id "$SERVICE_ID" --stream-protocol responses
+```
+
+第一次启动通过界面选择已保存的服务，刷新凭据，清除缓存，再发送 ping。约 12.9 秒完成。退出后重新启动，界面恢复已选服务，两个面板均未出现密码输入框。由 Rust 启动取值程序并直连方舟。点击发送后约 26.4 秒出现速览正文，约 40.5 秒得到结果，核对 8 处引用。跨文件自测也使用 Responses，约 120.3 秒生成 8 题，交卷、争议、重答和脱敏预览通过。第二次启动至结束约 187.4 秒。
+
+本轮使用预置的隔离配置，没有自动确认新建服务时的系统弹窗。浏览器回归模拟 IPC 检查新建、错误提示和综述请求内容。执行 `cargo test -p diffkin-explanation credentials` 可离线验证命令输出限制、环境变量、密钥不落盘、过期、错配和本机 HTTP 401 重试。没有特意使真实方舟密钥失效。

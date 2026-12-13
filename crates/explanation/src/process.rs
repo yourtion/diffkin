@@ -64,6 +64,12 @@ pub(super) fn run(
     if turn.is_none() {
         pending.extend_from_slice(prompt.as_bytes());
     }
+    let stdout_limit = if pending.is_empty() && turn.is_none() {
+        input = None;
+        4096 + 2 // Single-line credential with optional CRLF.
+    } else {
+        512 * 1024
+    };
     let mut sent = 0;
     let mut stdout_bytes = 0;
     let mut frame = Vec::new();
@@ -118,7 +124,7 @@ pub(super) fn run(
                     Ok(n) => {
                         if index == 0 {
                             stdout_bytes += n;
-                            if stdout_bytes > 512 * 1024 {
+                            if stdout_bytes > stdout_limit {
                                 return Err(RepositoryError::BudgetExceeded {
                                     message: "CLI 输出超出限制，本次请求已停止".into(),
                                 });

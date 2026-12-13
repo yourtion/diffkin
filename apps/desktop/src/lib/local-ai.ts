@@ -33,7 +33,9 @@ export function apiEndpoint(value: string) {
   }
 }
 
+export type ActiveService = { id: string; name: string; responses: boolean };
 export function aiSettings(): {
+  profile?: ActiveService;
   provider: ExplanationProvider | null;
   baseUrl: string;
   model: string;
@@ -41,6 +43,12 @@ export function aiSettings(): {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
     return {
+      profile:
+        typeof saved.profile?.id === "string" &&
+        typeof saved.profile.name === "string" &&
+        typeof saved.profile.responses === "boolean"
+          ? { id: saved.profile.id, name: saved.profile.name, responses: saved.profile.responses }
+          : undefined,
       provider: Object.hasOwn(providerNames, saved.provider) ? saved.provider : null,
       baseUrl:
         typeof saved.baseUrl === "string" && apiEndpoint(saved.baseUrl)
@@ -53,8 +61,14 @@ export function aiSettings(): {
   }
 }
 
-export function rememberApiConnection(baseUrl: string, model: string) {
-  return rememberSettings(aiSettings().provider, baseUrl, model, true);
+export function rememberApiConnection(baseUrl: string, model: string, profile?: ActiveService) {
+  return rememberSettings(
+    profile ? "openai" : aiSettings().provider,
+    baseUrl,
+    model,
+    true,
+    profile ?? null,
+  );
 }
 
 export function rememberSettings(
@@ -62,6 +76,7 @@ export function rememberSettings(
   baseUrl: string,
   model: string,
   useApi = provider === "openai",
+  selected?: ActiveService | null,
 ) {
   const settings = aiSettings();
   try {
@@ -70,7 +85,20 @@ export function rememberSettings(
       JSON.stringify({
         ...settings,
         provider,
-        ...(useApi && apiEndpoint(baseUrl) ? { baseUrl, model } : {}),
+        ...(useApi && apiEndpoint(baseUrl)
+          ? {
+              baseUrl,
+              model,
+              profile:
+                selected === undefined
+                  ? baseUrl === settings.baseUrl && model === settings.model
+                    ? settings.profile
+                    : undefined
+                  : selected
+                    ? { id: selected.id, name: selected.name, responses: selected.responses }
+                    : undefined,
+            }
+          : {}),
       }),
     );
     return true;

@@ -1,6 +1,7 @@
 #[cfg(unix)]
 mod acp;
 pub mod brief;
+pub mod credentials;
 mod local_api;
 mod prompt;
 pub use prompt::overview;
@@ -297,14 +298,7 @@ impl Drop for Scratch {
     }
 }
 
-fn command(
-    program: &Path,
-    provider: ExplanationProvider,
-    model: &str,
-    directory: &Path,
-    schema_path: &Path,
-    schema_json: &str,
-) -> Command {
+fn isolated_command(program: &Path, directory: &Path) -> Command {
     let mut command = Command::new(program);
     command.current_dir(directory);
     // GUI launches may find an npm-installed CLI by absolute path while its sibling node is
@@ -318,6 +312,18 @@ fn command(
     if let Ok(path) = std::env::join_paths(dirs) {
         command.env("PATH", path);
     }
+    command
+}
+
+fn command(
+    program: &Path,
+    provider: ExplanationProvider,
+    model: &str,
+    directory: &Path,
+    schema_path: &Path,
+    schema_json: &str,
+) -> Command {
+    let mut command = isolated_command(program, directory);
     match provider {
         ExplanationProvider::Codex => {
             command

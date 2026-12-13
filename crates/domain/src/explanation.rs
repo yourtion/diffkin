@@ -24,6 +24,10 @@ pub struct ExplanationTool {
 pub struct LocalApiConnection {
     pub base_url: String,
     pub api_key: Option<String>,
+    #[ts(optional)]
+    pub profile_id: Option<String>,
+    #[ts(optional)]
+    pub responses: Option<bool>,
 }
 
 #[derive(Clone, Deserialize, TS)]
