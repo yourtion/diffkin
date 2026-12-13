@@ -6,6 +6,8 @@ mod cache;
 mod context;
 #[path = "grouping.rs"]
 mod grouping;
+#[path = "brief_rollup.rs"]
+mod rollup;
 use super::{generate, invalid, prompt, tools, ModelTask, CONTEXT_BYTES};
 pub use cache::BriefCache;
 use diffkin_domain::*;
@@ -29,6 +31,9 @@ fn schema() -> Value {
 
 type Location = (u32, u32, bool, u32);
 pub struct PreparedBrief {
+    answers: std::sync::Mutex<BTreeMap<usize, BriefAnswer>>,
+    paths: BTreeMap<u32, String>,
+    instructions: &'static str,
     pub preview: BriefPreview,
     options: BriefOptions,
     shared: String,
@@ -134,6 +139,9 @@ pub fn prepare(
     };
     let system = super::system_prompt(options.provider, INSTRUCTIONS, &schema());
     let mut prepared = PreparedBrief {
+        answers: Default::default(),
+        paths: Default::default(),
+        instructions: INSTRUCTIONS,
         preview: BriefPreview {
             dependency_count: 0,
             id: uuid::Uuid::new_v4().to_string(),
@@ -314,6 +322,7 @@ pub fn prepare(
         let path = &file.file.summary.path;
         let path_bytes = json!(path).to_string().len() + 16;
         let number = index as u32;
+        prepared.paths.insert(number, path.clone());
         let mut block = None;
         let mut changed = false;
         for (raw, line) in analysis.raw.lines.iter().enumerate() {
@@ -464,7 +473,7 @@ pub fn run_with_progress(
         .get(index)
         .ok_or_else(|| invalid("批次不在预览范围内"))?;
     let task = ModelTask {
-        instructions: INSTRUCTIONS,
+        instructions: prepared.instructions,
         schema: schema(),
         input: Value::String(batch.prompt.clone()),
         timeout: Duration::from_secs(120),
@@ -494,7 +503,13 @@ pub fn run_with_progress(
         )?
     };
     check(cancel)?;
-    validate(value, &prepared.evidence[index])
+    let answer = validate(value, &prepared.evidence[index])?;
+    prepared
+        .answers
+        .lock()
+        .unwrap()
+        .insert(index, answer.clone());
+    Ok(answer)
 }
 
 #[cfg(test)]

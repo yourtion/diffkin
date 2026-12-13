@@ -19,7 +19,7 @@ VERSIONS = (
 )
 
 
-def fixture(repo, dependencies=False):
+def fixture(repo, dependencies=False,rollup=False):
     def git(*args):
         return subprocess.check_output(['git', '-C', repo, *args], text=True).strip()
 
@@ -41,6 +41,13 @@ def fixture(repo, dependencies=False):
                     dest.parent.mkdir(exist_ok=True)
                 else:
                     data = data.replace(b'from "./ReviewShare"', b'from "./sharing/ReviewShare"')
+            if rollup:
+                if path=="ReviewShare.tsx":
+                    dest=repo/'sharing'/path
+                    dest.parent.mkdir(exist_ok=True)
+                    data=b'// Export must omit private paths.\nexport const exportReport = (path: string) => JSON.stringify({path});\n'
+                else:
+                    data=b'export const allowed = (age:number) => age >= 18;\n' if len(paths)==1 else b'// Only adults may enter.\nexport const allowed = (age:number) => age >= 17;\n'
             dest.write_bytes(data)
         if dependencies and len(paths)>1:
             (repo / 'demo.generated.ts').write_text('export const OMIT_ME = 42')
@@ -69,7 +76,7 @@ def observe(process, output):
             print(f'{changed - start:.1f}s', json.dumps(last, ensure_ascii=False), flush=True)
         if exited:
             return process.returncode == 0 and bool(last and last.get('complete'))
-        limit = {'brief-send': 150, 'stream': 150, 'quiz-send': 310, 'quiz-stream': 310, 'overview-send': 145, 'explain-send': 145}.get((last or {}).get('stage'), 45)
+        limit = {'rollup-batches':290,'rollup-send':150,'brief-send': 150, 'stream': 150, 'quiz-send': 310, 'quiz-stream': 310, 'overview-send': 145, 'explain-send': 145}.get((last or {}).get('stage'), 45)
         if time.monotonic() - changed > limit:
             raise SystemExit('No progress in native UI. Check the last stage and window visibility.')
         time.sleep(0.25)
@@ -84,7 +91,10 @@ def main():
     parser.add_argument('--check-service', action='store_true')
     parser.add_argument('--reading-only', action='store_true', help='Stream overview and file explanation using the previously selected service')
     parser.add_argument('--dependencies', action='store_true', help='Compare directory and dependency previews and verify session reuse')
+    parser.add_argument('--rollup',action='store_true')
     args = parser.parse_args()
+    if args.rollup and (args.dependencies or not args.service_id or not args.stream_protocol or args.check_service or args.reading_only):
+        parser.error('rollup requires a saved streaming service and a separate review flow')
     if args.dependencies and (not args.service_id or not args.stream_protocol or args.check_service or args.reading_only):
         parser.error('--dependencies requires a saved streaming service and the review flow')
     if args.reading_only and (not args.service_id or not args.stream_protocol or args.check_service):
@@ -97,7 +107,7 @@ def main():
     binary = ROOT / 'target/debug/diffkin-desktop'
     with tempfile.TemporaryDirectory(prefix='diffkin-review-') as tmp:
         repo = Path(tmp).resolve()
-        config = dict(spec=fixture(repo,args.dependencies),dependencies=args.dependencies, baseUrl=args.base_url, model=args.model, streamProtocol=args.stream_protocol, serviceId=args.service_id, checkService=args.check_service, readingOnly=args.reading_only)
+        config = dict(spec=fixture(repo,args.dependencies,args.rollup),rollup=args.rollup,dependencies=args.dependencies, baseUrl=args.base_url, model=args.model, streamProtocol=args.stream_protocol, serviceId=args.service_id, checkService=args.check_service, readingOnly=args.reading_only)
         output = repo / 'result.json'
         env = dict(os.environ, DIFFKIN_LIVE_REVIEW='1', DIFFKIN_BENCH_CONFIG=json.dumps(config),
                    DIFFKIN_BENCH_OUTPUT=str(output))

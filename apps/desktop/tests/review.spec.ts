@@ -313,6 +313,8 @@ async function bridge(
                 })),
               };
             }
+            if (command === "brief_rollup")
+              return { id: "aggregate", system: "汇总", batches: [{ bytes: 2, prompt: "[]" }] };
             if (command === "brief_run") {
               const { batch } = args.request as { batch: number };
               if (
@@ -1704,6 +1706,13 @@ test("brief previews without credentials and retries only remaining batches", as
   await expect(panel).toContainText("已完成 2/2 批");
   await expect(panel.getByRole("timer")).toHaveCount(0);
   expect(await briefCalls(page)).toBe(3);
+  await panel.getByText("准备汇总预览").click();
+  await expect(panel.locator(".brief-rollup pre").last()).toHaveText("[]");
+  expect(await briefCalls(page)).toBe(3);
+  await panel.getByText("确认发送汇总").click();
+  await expect(panel.locator('[data-result="summary"] article')).toHaveCount(1);
+  await expect(panel.locator("article")).toHaveCount(3);
+  expect(await briefCalls(page)).toBe(4);
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(
     "local-test-secret",
   );

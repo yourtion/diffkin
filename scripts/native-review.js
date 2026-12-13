@@ -70,6 +70,7 @@
       checkService,
       readingOnly,
       dependencies,
+      rollup,
     } = await control("config");
     check(new URL(baseUrl).protocol === "https:" && !!model);
     if (checkService) {
@@ -175,8 +176,10 @@
     await wait(() =>
       find(".review-coverage")?.textContent.includes(dependencies ? "已分析 6" : "已分析 2"),
     );
-    const decision = await wait(() => find('[aria-label^="复核决定 R15 "]'));
-    await change(decision, "issue");
+    if (!rollup) {
+      const decision = await wait(() => find('[aria-label^="复核决定 R15 "]'));
+      await change(decision, "issue");
+    }
     await stage("connection");
     await click("AI 速览");
     const brief = await wait(() => find(".review-brief"));
@@ -202,6 +205,38 @@
       find(".generation-fields input", brief).click();
       find("[data-directory]", brief).click();
       await delay();
+    }
+    if (rollup) {
+      await change(
+        find(".brief-settings textarea", brief),
+        "请检查代码与注释是否一致，指出具体风险。",
+      );
+      await click("准备发送预览", brief);
+      await stage("rollup-batches");
+      await click("确认发送 2 批", brief);
+      await wait(() => button("准备汇总预览", brief) || find('[role="alert"]', brief), 265000);
+      await click("准备汇总预览", brief);
+      await wait(() => button("确认发送汇总", brief));
+      const body = JSON.parse(find(".brief-rollup pre:last-child", brief).textContent);
+      check(body.batches.length === 2 && !body.edits && !find('[data-result="summary"]', brief));
+      await stage("rollup-send");
+      await click("确认发送汇总", brief);
+      await wait(
+        () => find('[data-result="summary"] article', brief) || find('[role="alert"]', brief),
+        130000,
+      );
+      for (const article of brief.querySelectorAll('[data-result="summary"] article')) {
+        const ref = find("button", article);
+        const [, side, line] = ref.textContent.match(/(改前|改后) L(\d+)$/);
+        ref.click();
+        const code = await wait(() => find("[data-evidence]", article));
+        check(find(side === "改前" ? ".old-line" : ".new-line", code).textContent === line);
+        report.citations++;
+      }
+      check(report.citations > 0);
+      report.stage = "rollup-done";
+      report.complete = true;
+      return;
     }
     if (dependencies) {
       const scope = find(".brief-scope", brief);

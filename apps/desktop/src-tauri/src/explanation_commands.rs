@@ -313,3 +313,21 @@ pub async fn brief_run(
 pub fn brief_cache_clear(explanations: State<'_, Explanations>) {
     *explanations.brief_cache.lock().unwrap() = Default::default();
 }
+
+#[tauri::command]
+pub fn brief_rollup(
+    prepared_id: String,
+    explanations: State<'_, Explanations>,
+) -> Result<diffkin_domain::BriefPreview, RepositoryError> {
+    let mut active = explanations.brief.lock().unwrap();
+    let next = active
+        .as_ref()
+        .filter(|p| p.preview.id == prepared_id)
+        .ok_or_else(|| RepositoryError::Stale {
+            message: "请重新准备速览".into(),
+        })?
+        .rollup()?;
+    let preview = next.preview.clone();
+    *active = Some(Arc::new(next));
+    Ok(preview)
+}

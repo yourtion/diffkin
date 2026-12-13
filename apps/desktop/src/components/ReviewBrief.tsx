@@ -50,6 +50,8 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
   const http = provider === "openai";
   const model = http ? connection.model.trim() : cliModel.trim();
   const [preview, setPreview] = useState<BriefPreview | null>(null);
+  const [rollup, setRollup] = useState<BriefPreview | null>(null);
+  const [summary, setSummary] = useState<Result | null>(null);
   const [results, setResults] = useState<Record<number, Result>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -64,6 +66,8 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
   function invalidate() {
     setCacheStatus("");
     setPreview(null);
+    setRollup(null);
+    setSummary(null);
     setUsage({});
     setResults({});
     setError("");
@@ -132,6 +136,41 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
   }
   const pending =
     preview?.batches.map((_, index) => index).filter((i) => typeof results[i] !== "object") ?? [];
+  async function aggregate() {
+    if (!preview || current.current) return;
+    setError("");
+    if (!rollup) {
+      setBusy("准备汇总…");
+      try {
+        setRollup(await explanationClient.rollup(preview.id));
+      } catch (e) {
+        setError(message(e));
+      } finally {
+        setBusy("");
+      }
+      return;
+    }
+    const id = crypto.randomUUID();
+    current.current = id;
+    setBusy("正在跨批汇总");
+    setSummary(null);
+    const onProgress = generation.start(() => current.current === id);
+    try {
+      const answer = await explanationClient.briefRun(
+        { preparedId: rollup.id, batch: 0, connection: http ? connection.request : null },
+        id,
+        onProgress,
+      );
+      if (current.current === id) setSummary(answer);
+    } catch (e) {
+      if (current.current === id) setSummary(message(e));
+    } finally {
+      if (current.current === id) {
+        current.current = null;
+        setBusy("");
+      }
+    }
+  }
   async function send() {
     if (!preview || current.current) return;
     setError("");
@@ -422,12 +461,37 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
               )}
             </div>
           </div>
-          {Object.entries(results).map(([batch, result]) => {
+          {!pending.length && completed > 1 && (
+            <section className="brief-rollup">
+              <h4>跨批全局汇总</h4>
+              <p>仅汇总同一快照内已定位的结论，可能包含源码片段。另需一次请求，原批次结果保留。</p>
+              {rollup && (
+                <details open className="brief-preview">
+                  <summary>汇总请求 · {rollup.batches[0].bytes} 字节用户提示词</summary>
+                  <pre>{rollup.system}</pre>
+                  <pre>{rollup.batches[0].prompt}</pre>
+                </details>
+              )}
+              {!busy && (!summary || typeof summary === "string") && (
+                <button onClick={() => void aggregate()}>
+                  {rollup ? "确认发送汇总" : "准备汇总预览"}
+                </button>
+              )}
+            </section>
+          )}
+          {(
+            [...(summary ? [["summary", summary]] : []), ...Object.entries(results)] as [
+              string,
+              Result,
+            ][]
+          ).map(([batch, result]) => {
             const title =
-              "第 " +
-              (Number(batch) + 1) +
-              " 批" +
-              (preview.batches[Number(batch)].reused ? "（本地复用）" : "");
+              batch === "summary"
+                ? "跨批汇总"
+                : "第 " +
+                  (Number(batch) + 1) +
+                  " 批" +
+                  (preview.batches[Number(batch)].reused ? "（本地复用）" : "");
             if (typeof result === "string")
               return (
                 <p role="alert" key={batch}>
@@ -435,7 +499,7 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
                 </p>
               );
             return (
-              <div key={batch}>
+              <div key={batch} data-result={batch}>
                 {result.rejected > 0 && (
                   <p>
                     {title} · 已过滤 {result.rejected} 条无效或重复结论
@@ -448,6 +512,7 @@ export function ReviewBrief({ entries: all, api, cache }: Props) {
                   return (
                     <article key={id} className="review-item">
                       <strong>
+                        {batch === "summary" && "跨批汇总 · "}
                         {point.kind === "risk" ? "AI 风险提示" : "AI 速览"} · {point.title}
                       </strong>
                       <p>{point.detail}</p>

@@ -25,6 +25,7 @@ function channel(onProgress: Listener) {
 }
 
 export const explanationClient = {
+  rollup: (preparedId: string) => invoke<BriefPreview>("brief_rollup", { preparedId }),
   clearBriefCache: () => invoke<void>("brief_cache_clear"),
   briefPrepare: (options: BriefOptions, jobId: string): Promise<BriefPreview> =>
     invoke("brief_prepare", { options, jobId }),
