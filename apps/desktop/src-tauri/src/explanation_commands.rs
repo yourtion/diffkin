@@ -23,6 +23,7 @@ pub struct Explanations {
     next: AtomicU64,
     previews: Mutex<VecDeque<PreparedExplanation>>,
     quizzes: Mutex<VecDeque<PreparedQuiz>>,
+    brief_cache: Mutex<diffkin_explanation::brief::BriefCache>,
     brief: Mutex<Option<Arc<diffkin_explanation::brief::PreparedBrief>>>,
     gate: Arc<Mutex<()>>,
 }
@@ -257,7 +258,14 @@ pub async fn brief_prepare(
     .await
     .map_err(internal);
     runtime.finish(&job_id);
-    let prepared = result??;
+    let mut prepared = result??;
+    explanations
+        .brief_cache
+        .lock()
+        .unwrap()
+        .restore(&mut prepared, |id| {
+            Ok(runtime.snapshot(id)?.manifest(0, 0).repository)
+        })?;
     let preview = prepared.preview.clone();
     *explanations.brief.lock().unwrap() = Some(Arc::new(prepared));
     Ok(preview)
@@ -280,7 +288,9 @@ pub async fn brief_run(
         .ok_or_else(|| RepositoryError::Stale {
             message: "速览预览已过期，请重新准备".into(),
         })?;
-    run_model_job(
+    let active = prepared.clone();
+    let index = request.batch as usize;
+    let answer = run_model_job(
         state.inner(),
         explanations.gate.clone(),
         job_id,
@@ -290,5 +300,16 @@ pub async fn brief_run(
             })
         },
     )
-    .await
+    .await?;
+    explanations
+        .brief_cache
+        .lock()
+        .unwrap()
+        .remember(&active, index, &answer);
+    Ok(answer)
+}
+
+#[tauri::command]
+pub fn brief_cache_clear(explanations: State<'_, Explanations>) {
+    *explanations.brief_cache.lock().unwrap() = Default::default();
 }

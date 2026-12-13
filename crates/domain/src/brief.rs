@@ -27,6 +27,9 @@ pub struct BriefOptions {
     pub effort: Option<BriefEffort>,
     #[serde(default)]
     pub by_module: bool,
+    #[serde(default)]
+    pub by_dependency: bool,
+    pub reuse_profile: Option<String>,
     pub sources: Vec<BriefSource>,
     pub intent: String,
     pub template: String,
@@ -38,6 +41,7 @@ pub struct BriefOptions {
 #[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct BriefBatch {
+    pub reused: Option<BriefAnswer>,
     pub prompt: String,
     pub bytes: u32,
     pub file_count: u32,
@@ -47,6 +51,7 @@ pub struct BriefBatch {
 #[derive(Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct BriefPreview {
+    pub dependency_count: u32,
     pub id: String,
     pub batches: Vec<BriefBatch>,
     pub system: String,
@@ -82,7 +87,7 @@ pub struct BriefPoint {
     pub line: u32,
 }
 
-#[derive(Debug, Serialize, TS)]
+#[derive(Clone, Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct BriefAnswer {
     pub points: Vec<BriefPoint>,

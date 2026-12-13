@@ -1077,6 +1077,43 @@ pub fn supports_detail(before: &str, after: &str) -> bool {
         .all(|source| source.len() <= MAX_BYTES && source_line_count(source) <= MAX_LINES)
 }
 
+/// Static ESM sources only. Do not interpret comments, strings or dynamic imports.
+pub fn relative_imports(path: &str, source: &str, cancel: &AtomicBool) -> Vec<String> {
+    let Some(("javascript" | "typescript" | "tsx", grammar)) = language(path) else {
+        return vec![];
+    };
+    if source.len() > MAX_BYTES {
+        return vec![];
+    }
+    let budget = Budget {
+        cancel,
+        deadline: Instant::now() + STRUCTURE_BUDGET,
+    };
+    let Ok(tree) = parse(source, &grammar, &budget) else {
+        return vec![];
+    };
+    let mut cursor = tree.walk();
+    let mut imports = Vec::new();
+    for node in tree.root_node().named_children(&mut cursor) {
+        if !matches!(node.kind(), "import_statement" | "export_statement") {
+            continue;
+        }
+        let Some(value) = node.child_by_field_name("source") else {
+            continue;
+        };
+        if value.kind() != "string" {
+            continue;
+        }
+        let raw = &source[value.byte_range()];
+        if let Some(spec) = raw.get(1..raw.len().saturating_sub(1)) {
+            if (spec.starts_with("./") || spec.starts_with("../")) && !spec.contains('\\') {
+                imports.push(spec.to_owned());
+            }
+        }
+    }
+    imports
+}
+
 #[cfg(test)]
 mod position_tests {
     use super::*;

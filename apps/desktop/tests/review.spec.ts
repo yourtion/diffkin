@@ -275,15 +275,37 @@ async function bridge(
                 files: options.count ? manifest.files.slice(0, 200) : manifest.files,
               };
             }
+            if (command === "brief_cache_clear") return;
             if (command === "brief_prepare") {
+              const reuse =
+                (args.options as { reuseProfile?: string }).reuseProfile === "service" &&
+                !calls.includes("brief_cache_clear");
               Object.assign(window, { briefOptions: args.options });
               return {
                 id: "prepared",
                 system: "只输出结构化结论",
+                dependencyCount: 1,
                 fileCount: 2,
                 skipped: 0,
                 blockCount: 2,
-                batches: ["src/withdraw.ts", "src/other.ts"].map((prompt) => ({
+                batches: ["src/withdraw.ts", "src/other.ts"].map((prompt, i) => ({
+                  reused:
+                    reuse && i === 0
+                      ? {
+                          points: [
+                            {
+                              kind: "summary",
+                              title: "旧批次",
+                              detail: "复用证据",
+                              file: 0,
+                              block: 1,
+                              side: "after",
+                              line: 2,
+                            },
+                          ],
+                          rejected: 0,
+                        }
+                      : null,
                   prompt,
                   bytes: prompt.length,
                   fileCount: 1,
@@ -1813,4 +1835,40 @@ test("brief protocol and grouping changes invalidate the approved preview", asyn
   await expect(panel.getByRole("alert")).toContainText("连接超时");
   await expect(panel.locator("[data-stream]")).toHaveCount(0);
   await expect(panel).toContainText("前缀命中 128 token");
+});
+
+test("incremental preview submits only misses and can forget cached results", async ({ page }) => {
+  await bridge(page);
+  await startComparison(page);
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "diffkin.ai.v1",
+      JSON.stringify({
+        provider: "openai",
+        baseUrl: "https://example.com/v1",
+        model: "mock",
+        profile: { name: "Demo", id: "service", responses: true },
+      }),
+    ),
+  );
+  await page.getByRole("button", { name: "本地复核", exact: true }).click();
+  await page.getByRole("button", { name: "AI 速览", exact: true }).click();
+  const panel = page.getByRole("region", { name: "AI 速览与风险" });
+  await panel.getByLabel("按目录分批").check();
+  await panel.getByLabel("按依赖分批").check();
+  await expect(panel.getByLabel("按目录分批")).not.toBeChecked();
+  await panel.getByLabel("复用未变化的速览结果").check();
+  await panel.getByRole("button", { name: "准备发送预览" }).click();
+  await expect(panel).toContainText("本地复用 1 批 · 待发送 1 批");
+  await expect(panel).toContainText("旧批次");
+  expect(await briefCalls(page)).toBe(0);
+  await panel.getByRole("button", { name: "确认发送剩余 1 批" }).click();
+  await expect(panel).toContainText("已完成 2/2 批");
+  await expect(panel).toContainText("旧批次");
+  expect(await briefCalls(page)).toBe(1);
+  await panel.getByRole("button", { name: "清除速览缓存" }).click();
+  await expect(panel).toContainText("已清除本次会话");
+  await panel.getByRole("button", { name: "准备发送预览" }).click();
+  await expect(panel).toContainText("本地复用 0 批 · 待发送 2 批");
+  await expect(panel.locator("article")).toHaveCount(0);
 });

@@ -106,7 +106,7 @@ flowchart LR
 
 ## 6. ① 速览（Brief）：30 秒看懂这次改动
 
-开发分支的速览、综述、解释与测验支持 Chat Completions 和 Responses，均可选择推理深度和流式输出。速览另可按目录分批。测验在生成阶段只显示接收进度，避免暴露答案。详见[协议边界、分批策略与实测数据](acceptance/openai-protocols.md)。
+开发分支的速览、综述、解释与测验支持 Chat Completions 和 Responses，均可选择推理深度和流式输出。速览另可按目录分批，或启用[依赖分批与增量复核](acceptance/dependency-review.md)。测验在生成阶段只显示接收进度，避免暴露答案。详见[协议边界、分批策略与实测数据](acceptance/openai-protocols.md)。
 
 ### 6.1 页面结构
 
@@ -639,7 +639,7 @@ interface ComprehensionRecord {
 
 ### 开发分支的分批速览
 
-当前实现合并速览与风险提示，共用一次请求和一个 `brief` 模板。`{{data}}` 必须出现一次。每批正文最多 48 KiB，逐行保留原始引用，不做跨批语义合并。服务端返回的每条结论必须能定位到本批的文件、块、侧别和行号。界面展示已引用范围，未引用的改动仍需人工阅读。独立分诊模板、跨批分组和复用缓存尚未实现。
+当前实现合并速览与风险提示，共用一次请求和一个 `brief` 模板。`{{data}}` 必须出现一次。每批正文最多 48 KiB，逐行保留原始引用，不做跨批语义合并。服务端返回的每条结论必须能定位到本批的文件、块、侧别和行号。界面展示已引用范围，未引用的改动仍需人工阅读。依赖分批支持在本次会话内复用通过引用校验的结果。独立分诊模板和跨批语义汇总尚未实现。
 
 本机 HTTP 回归用合成边界条件核对请求正文和引用。真实接入点验证需显式设置 `DIFFKIN_BRIEF_BASE_URL`、`DIFFKIN_BRIEF_MODEL` 和按需提供的 `DIFFKIN_BRIEF_API_KEY`，在仓库根目录执行 `cargo test -p diffkin-explanation live_synthetic_brief -- --ignored --nocapture`。这会发送一次合成差异，可能产生推理费用。请通过安全的本机环境提供密钥，避免写入仓库或命令历史。
 

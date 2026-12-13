@@ -19,7 +19,7 @@ VERSIONS = (
 )
 
 
-def fixture(repo):
+def fixture(repo, dependencies=False):
     def git(*args):
         return subprocess.check_output(['git', '-C', repo, *args], text=True).strip()
 
@@ -32,8 +32,15 @@ def fixture(repo):
             )
             if path == 'ReviewShare.tsx':
                 data += b'// TODO: verify export privacy\n'
-            (repo / path).write_bytes(data)
-        git('add', *paths)
+            dest = repo / path
+            if dependencies:
+                if path == 'ReviewShare.tsx':
+                    dest = repo / 'sharing' / path
+                    dest.parent.mkdir(exist_ok=True)
+                else:
+                    data = data.replace(b'from "./ReviewShare"', b'from "./sharing/ReviewShare"')
+            dest.write_bytes(data)
+        git('add', '.')
         git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
             '-c', 'commit.gpgSign=false', 'commit', '-qm', rev)
         commits.append(git('rev-parse', 'HEAD'))
@@ -69,7 +76,10 @@ def main():
     parser.add_argument('--service-id', help='Existing profile in the isolated benchmark app')
     parser.add_argument('--check-service', action='store_true')
     parser.add_argument('--reading-only', action='store_true', help='Stream overview and file explanation using the previously selected service')
+    parser.add_argument('--dependencies', action='store_true', help='Compare directory and dependency previews and verify session reuse')
     args = parser.parse_args()
+    if args.dependencies and (not args.service_id or not args.stream_protocol or args.check_service or args.reading_only):
+        parser.error('--dependencies requires a saved streaming service and the review flow')
     if args.reading_only and (not args.service_id or not args.stream_protocol or args.check_service):
         parser.error('--reading-only requires --service-id and --stream-protocol without --check-service')
     if args.check_service and not args.service_id:
@@ -80,7 +90,7 @@ def main():
     binary = ROOT / 'target/debug/diffkin-desktop'
     with tempfile.TemporaryDirectory(prefix='diffkin-review-') as tmp:
         repo = Path(tmp).resolve()
-        config = dict(spec=fixture(repo), baseUrl=args.base_url, model=args.model, streamProtocol=args.stream_protocol, serviceId=args.service_id, checkService=args.check_service, readingOnly=args.reading_only)
+        config = dict(spec=fixture(repo,args.dependencies),dependencies=args.dependencies, baseUrl=args.base_url, model=args.model, streamProtocol=args.stream_protocol, serviceId=args.service_id, checkService=args.check_service, readingOnly=args.reading_only)
         output = repo / 'result.json'
         env = dict(os.environ, DIFFKIN_LIVE_REVIEW='1', DIFFKIN_BENCH_CONFIG=json.dumps(config),
                    DIFFKIN_BENCH_OUTPUT=str(output))

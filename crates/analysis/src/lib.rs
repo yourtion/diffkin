@@ -5,7 +5,7 @@ use similar::{ChangeTag, TextDiff};
 use std::time::Duration;
 
 mod structure;
-pub use structure::{analyze, source_range, supports_detail, RULE_VERSION};
+pub use structure::{analyze, relative_imports, source_range, supports_detail, RULE_VERSION};
 
 pub const MAX_BYTES: usize = 200_000;
 pub const MAX_LINES: usize = 5_000;

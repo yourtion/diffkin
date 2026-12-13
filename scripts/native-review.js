@@ -61,8 +61,16 @@
     throw new Error("Too many questions");
   }
   try {
-    const { spec, baseUrl, model, streamProtocol, serviceId, checkService, readingOnly } =
-      await control("config");
+    const {
+      spec,
+      baseUrl,
+      model,
+      streamProtocol,
+      serviceId,
+      checkService,
+      readingOnly,
+      dependencies,
+    } = await control("config");
     check(new URL(baseUrl).protocol === "https:" && !!model);
     if (checkService) {
       await stage("credentials");
@@ -189,8 +197,17 @@
       if (serviceId) check(protocol.disabled && protocol.value === streamProtocol);
       else await change(protocol, streamProtocol);
       await change(effort, "low");
-      for (const box of brief.querySelectorAll('.brief-settings input[type="checkbox"]'))
-        box.click();
+      find(".generation-fields input", brief).click();
+      find("[data-directory]", brief).click();
+      await delay();
+    }
+    if (dependencies) {
+      await stage("directory-preview");
+      await click("准备发送预览", brief);
+      await wait(() => button("确认发送 2 批", brief));
+      report.directoryBatches = 2;
+      find("[data-dependencies]", brief).click();
+      (await wait(() => find("[data-reuse]", brief))).click();
       await delay();
     }
     await stage("brief-preview");
@@ -226,6 +243,16 @@
       130000,
     );
     check(brief.textContent.includes("已完成 1/1 批"));
+    if (dependencies) {
+      await stage("reuse");
+      check(find("[data-batch-stats]", brief).textContent.includes("静态导入关系 1 条"));
+      await click("重新准备预览", brief);
+      await wait(() =>
+        find("[data-batch-stats]", brief)?.textContent.includes("本地复用 1 批 · 待发送 0 批"),
+      );
+      check(!button("确认发送 1 批", brief));
+      report.reused = 1;
+    }
     await stage("citations");
     for (const article of brief.querySelectorAll("article.review-item")) {
       const ref = find("button", article);
@@ -236,6 +263,15 @@
       report.citations++;
     }
     check(report.citations > 0);
+    if (dependencies) {
+      await click("清除速览缓存", brief);
+      await wait(() => brief.textContent.includes("已清除本次会话"));
+      await click("准备发送预览", brief);
+      await wait(() => button("确认发送 1 批", brief));
+      report.complete = true;
+      report.stage = "reuse-done";
+      return;
+    }
     await stage("quiz-preview");
     await click("跨文件自测");
     await click("准备自测预览");

@@ -16,7 +16,11 @@ type Props = { entries: Entry[]; api: DiffkinClient; cache: FileAnalysisCache };
 type Result = BriefAnswer | string;
 export function ReviewBrief({ entries, api, cache }: Props) {
   const [responses, setResponses] = useState(false);
-  const [byModule, setByModule] = useState(false);
+  const [grouping, setGrouping] = useState<"size" | "directory" | "dependencies">("size");
+  const byModule = grouping === "directory";
+  const byDependency = grouping === "dependencies";
+  const [reuse, setReuse] = useState(false);
+  const [cacheStatus, setCacheStatus] = useState("");
 
   const [usage, setUsage] = useState<Record<number, number>>({});
   const [intent, setIntent] = useState("");
@@ -42,11 +46,24 @@ export function ReviewBrief({ entries, api, cache }: Props) {
   }
   useEffect(() => stop, []);
   function invalidate() {
+    setCacheStatus("");
     setPreview(null);
     setUsage({});
     setResults({});
     setError("");
     setExpanded("");
+  }
+  async function clearCache() {
+    invalidate();
+    setBusy("正在清除本地复核结果…");
+    try {
+      await explanationClient.clearBriefCache();
+      setCacheStatus("已清除本次会话的速览缓存");
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setBusy("");
+    }
   }
   async function prepare() {
     if (current.current) return;
@@ -61,6 +78,8 @@ export function ReviewBrief({ entries, api, cache }: Props) {
           stream: http && generation.options.stream,
           effort: http ? generation.options.effort : null,
           byModule,
+          byDependency,
+          reuseProfile: byDependency && reuse && http ? (connection.profile?.id ?? null) : null,
           sources: entries.map((entry) => ({
             snapshotId: entry.snapshot.id,
             fileId: entry.file.id,
@@ -73,7 +92,16 @@ export function ReviewBrief({ entries, api, cache }: Props) {
         },
         id,
       );
-      if (current.current === id) setPreview(prepared);
+      if (current.current === id) {
+        setPreview(prepared);
+        setResults(
+          Object.fromEntries(
+            prepared.batches.flatMap((batch, index) =>
+              batch.reused ? [[index, batch.reused]] : [],
+            ),
+          ),
+        );
+      }
     } catch (cause) {
       if (current.current === id) setError(message(cause));
     } finally {
@@ -195,12 +223,52 @@ export function ReviewBrief({ entries, api, cache }: Props) {
         <label>
           <input
             type="checkbox"
+            data-directory
             checked={byModule}
             disabled={disabled}
-            onChange={(e) => setByModule(e.target.checked)}
+            onChange={(e) => setGrouping(e.target.checked ? "directory" : "size")}
           />
           按目录分批
         </label>
+        <label>
+          <input
+            data-dependencies
+            type="checkbox"
+            disabled={disabled}
+            checked={byDependency}
+            onChange={(e) => setGrouping(e.target.checked ? "dependencies" : "size")}
+          />
+          按依赖分批
+        </label>
+        {byDependency && (
+          <>
+            <p>
+              同一快照内按 JS / TS
+              相对导入合并，未关联文件按目录排列，小目录可合批。每组附相关路径和导入编号，超限仍会拆批。
+            </p>
+            {http && connection.profile ? (
+              <label>
+                <input
+                  data-reuse
+                  type="checkbox"
+                  disabled={disabled}
+                  checked={reuse}
+                  onChange={(e) => setReuse(e.target.checked)}
+                />
+                复用未变化的速览结果
+              </label>
+            ) : (
+              <p>选择已保存的 API 服务后可开启增量复核。</p>
+            )}
+            {http && connection.profile && reuse && (
+              <p>本次会话最多保留 32 批，30 分钟内可复用。关闭复用可强制重新生成。</p>
+            )}
+            <button type="button" disabled={disabled} onClick={() => void clearCache()}>
+              清除速览缓存
+            </button>
+            {cacheStatus && <output>{cacheStatus}</output>}
+          </>
+        )}
         {byModule && (
           <p>每批附同一快照内所选文件的相对路径索引。不同目录分别请求，可能增加费用。</p>
         )}
@@ -252,6 +320,14 @@ export function ReviewBrief({ entries, api, cache }: Props) {
               预览包含 {preview.fileCount} 个文件、{preview.blockCount} 个差异块，跳过{" "}
               {preview.skipped} 个无文本差异或不可分析文件。
             </p>
+            {byDependency && (
+              <p data-batch-stats>
+                静态导入关系 {preview.dependencyCount} 条 · 本地复用{" "}
+                {preview.batches.filter((batch) => batch.reused).length} 批 · 待发送{" "}
+                {pending.length} 批（{pending.reduce((sum, i) => sum + preview.batches[i].bytes, 0)}{" "}
+                字节用户提示词）
+              </p>
+            )}
             <p>
               有效引用覆盖 {citedFiles}/{preview.fileCount} 个文件、{citedBlocks}/
               {preview.blockCount} 个差异块。未引用的部分仍需人工核对。
@@ -266,11 +342,13 @@ export function ReviewBrief({ entries, api, cache }: Props) {
                   第 {index + 1} 批 · {batch.fileCount} 个文件 · {batch.blockCount} 块 ·{" "}
                   {usage[index] !== undefined && <>前缀命中 {usage[index]} token · </>}
                   {batch.bytes} 字节 ·{" "}
-                  {typeof results[index] === "object"
-                    ? "已完成"
-                    : typeof results[index] === "string"
-                      ? "失败"
-                      : "待完成"}
+                  {batch.reused
+                    ? "本地复用"
+                    : typeof results[index] === "object"
+                      ? "已完成"
+                      : typeof results[index] === "string"
+                        ? "失败"
+                        : "待完成"}
                 </summary>
                 <pre>{batch.prompt}</pre>
               </details>
@@ -287,7 +365,11 @@ export function ReviewBrief({ entries, api, cache }: Props) {
             </div>
           </div>
           {Object.entries(results).map(([batch, result]) => {
-            const title = "第 " + (Number(batch) + 1) + " 批";
+            const title =
+              "第 " +
+              (Number(batch) + 1) +
+              " 批" +
+              (preview.batches[Number(batch)].reused ? "（本地复用）" : "");
             if (typeof result === "string")
               return (
                 <p role="alert" key={batch}>

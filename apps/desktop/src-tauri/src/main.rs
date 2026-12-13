@@ -200,6 +200,7 @@ fn main() {
             explanation_commands::explanation_prepare,
             explanation_commands::explanation_run,
             explanation_commands::overview_run,
+            explanation_commands::brief_cache_clear,
             explanation_commands::brief_prepare,
             explanation_commands::brief_run,
             explanation_commands::review_quiz_prepare,

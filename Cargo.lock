@@ -634,12 +634,14 @@ dependencies = [
 name = "diffkin-explanation"
 version = "0.3.0-alpha.5"
 dependencies = [
+ "diffkin-analysis",
  "diffkin-application",
  "diffkin-domain",
  "nix",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "uuid",
 ]
