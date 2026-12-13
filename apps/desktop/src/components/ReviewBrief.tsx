@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { BriefPreview, BriefAnswer, ExplanationProvider } from "@diffkin/protocol";
+import type {
+  BriefEffort,
+  BriefPreview,
+  BriefAnswer,
+  ExplanationProvider,
+} from "@diffkin/protocol";
 import { message, type DiffkinClient } from "../lib/client";
 import type { Entry } from "../lib/overview";
 import type { FileAnalysisCache } from "../lib/file-analysis-cache";
@@ -14,6 +19,12 @@ import { Evidence } from "./Evidence";
 type Props = { entries: Entry[]; api: DiffkinClient; cache: FileAnalysisCache };
 type Result = BriefAnswer | string;
 export function ReviewBrief({ entries, api, cache }: Props) {
+  const [responses, setResponses] = useState(false);
+  const [stream, setStream] = useState(false);
+  const [effort, setEffort] = useState<BriefEffort | null>(null);
+  const [byModule, setByModule] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [usage, setUsage] = useState<Record<number, number>>({});
   const [intent, setIntent] = useState("");
   const [template, setTemplate] = useState(() => savedPrompt("brief"));
   const [provider, setProvider] = useState<ExplanationProvider>(
@@ -37,6 +48,7 @@ export function ReviewBrief({ entries, api, cache }: Props) {
   useEffect(() => stop, []);
   function invalidate() {
     setPreview(null);
+    setUsage({});
     setResults({});
     setError("");
     setExpanded("");
@@ -50,6 +62,10 @@ export function ReviewBrief({ entries, api, cache }: Props) {
     try {
       const prepared = await explanationClient.briefPrepare(
         {
+          responses: http && responses,
+          stream: http && stream,
+          effort: http ? effort : null,
+          byModule,
           sources: entries.map((entry) => ({
             snapshotId: entry.snapshot.id,
             fileId: entry.file.id,
@@ -86,11 +102,22 @@ export function ReviewBrief({ entries, api, cache }: Props) {
       const id = crypto.randomUUID();
       current.current = id;
       setBusy("正在请求第 " + (index + 1) + " / " + preview.batches.length + " 批");
+      setDraft("");
+      setUsage((previous) => {
+        const next = { ...previous };
+        delete next[index];
+        return next;
+      });
       let result: Result;
       try {
         result = await explanationClient.briefRun(
           { preparedId: preview.id, batch: index, connection: http ? connection.request : null },
           id,
+          ({ delta, cached }) => {
+            if (current.current !== id) return;
+            if (delta) setDraft((previous) => (previous + delta).slice(-1200));
+            if (cached !== undefined) setUsage((previous) => ({ ...previous, [index]: cached }));
+          },
         );
       } catch (cause) {
         result = message(cause);
@@ -154,6 +181,55 @@ export function ReviewBrief({ entries, api, cache }: Props) {
             </label>
           )
         )}
+        {http && (
+          <>
+            <label>
+              速览接口
+              <select
+                value={responses ? "responses" : "chat"}
+                disabled={disabled}
+                onChange={(e) => setResponses(e.target.value === "responses")}
+              >
+                <option value="chat">Chat Completions</option>
+                <option value="responses">Responses</option>
+              </select>
+            </label>
+            <label>
+              推理深度
+              <select
+                value={effort ?? ""}
+                disabled={disabled}
+                onChange={(e) => setEffort((e.target.value || null) as BriefEffort | null)}
+              >
+                <option value="">模型默认</option>
+                <option value="low">低</option>
+                <option value="medium">中</option>
+                <option value="high">高</option>
+              </select>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={stream}
+                disabled={disabled}
+                onChange={(e) => setStream(e.target.checked)}
+              />
+              流式输出
+            </label>
+          </>
+        )}
+        <label>
+          <input
+            type="checkbox"
+            checked={byModule}
+            disabled={disabled}
+            onChange={(e) => setByModule(e.target.checked)}
+          />
+          按目录分批
+        </label>
+        {byModule && (
+          <p>每批附同一快照内所选文件的相对路径索引。不同目录分别请求，可能增加费用。</p>
+        )}
         <PromptEditor
           mode="brief"
           value={template}
@@ -190,6 +266,12 @@ export function ReviewBrief({ entries, api, cache }: Props) {
           </button>
         </output>
       )}
+      {busy && preview && draft && (
+        <details open className="brief-preview">
+          <summary>生成中 · 未校验的 JSON 片段</summary>
+          <pre data-stream>{draft}</pre>
+        </details>
+      )}
       {error && <p role="alert">{error}</p>}
       {preview && (
         <>
@@ -213,6 +295,7 @@ export function ReviewBrief({ entries, api, cache }: Props) {
               <details key={index}>
                 <summary>
                   第 {index + 1} 批 · {batch.fileCount} 个文件 · {batch.blockCount} 块 ·{" "}
+                  {usage[index] !== undefined && <>前缀命中 {usage[index]} token · </>}
                   {batch.bytes} 字节 ·{" "}
                   {typeof results[index] === "object"
                     ? "已完成"

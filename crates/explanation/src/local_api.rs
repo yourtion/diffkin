@@ -42,7 +42,26 @@ pub(super) fn generate(
     task: ModelTask,
     cancel: &AtomicBool,
 ) -> Result<Value, RepositoryError> {
-    let url = endpoint(&connection.base_url)?;
+    generate_with(connection, model, task, cancel, None)
+}
+
+type Options<'a> = Option<(&'a diffkin_domain::BriefOptions, &'a dyn Fn(Value))>;
+
+pub(super) fn generate_with(
+    connection: &LocalApiConnection,
+    model: &str,
+    task: ModelTask,
+    cancel: &AtomicBool,
+    options: Options<'_>,
+) -> Result<Value, RepositoryError> {
+    let mut url = endpoint(&connection.base_url)?;
+    if options.is_some_and(|(o, _)| o.responses) {
+        url.path_segments_mut()
+            .unwrap()
+            .pop()
+            .pop()
+            .push("responses");
+    }
     if model.trim().is_empty() {
         return Err(invalid("请填写模型 API 的模型名称"));
     }
@@ -55,7 +74,7 @@ pub(super) fn generate(
         .build()
         .map_err(|_| invalid("无法启动模型 API 连接"))?;
     runtime.block_on(async {
-        let call = request(url, model, key, task);
+        let call = request(url, model, key, task, options);
         tokio::pin!(call);
         loop {
             if cancel.load(Ordering::Relaxed) {
@@ -76,6 +95,7 @@ async fn request(
     model: &str,
     key: &str,
     task: ModelTask,
+    options: Options<'_>,
 ) -> Result<Value, RepositoryError> {
     let io = || RepositoryError::IoFailure {
         message: "无法连接模型 API，请检查服务地址与网络连接".into(),
@@ -97,14 +117,34 @@ async fn request(
         .timeout(task.timeout)
         .build()
         .map_err(transport)?;
-    let mut request = client.post(url).json(&json!({
-        "model": model,
-        "stream": false,
-        "messages": [
-            {"role": "system", "content": super::system_prompt(ExplanationProvider::Openai, task.instructions, &task.schema)},
-            {"role": "user", "content": task.input.as_str().map(str::to_owned).unwrap_or_else(|| task.input.to_string())}
-        ]
-    }));
+    let responses = options.is_some_and(|(o, _)| o.responses);
+    let stream = options.is_some_and(|(o, _)| o.stream);
+    let system = super::system_prompt(ExplanationProvider::Openai, task.instructions, &task.schema);
+    let input = task
+        .input
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| task.input.to_string());
+    let mut body = json!({"model":model,"stream":stream});
+    if responses {
+        body["store"] = json!(false);
+        body["instructions"] = json!(system);
+        body["input"] = json!(input);
+    } else {
+        body["messages"] =
+            json!([{"role":"system","content":system},{"role":"user","content":input}]);
+        if stream {
+            body["stream_options"] = json!({"include_usage":true});
+        }
+    }
+    if let Some(effort) = options.and_then(|(o, _)| o.effort) {
+        if responses {
+            body["reasoning"] = json!({"effort":effort});
+        } else {
+            body["reasoning_effort"] = json!(effort);
+        }
+    }
+    let mut request = client.post(url).json(&body);
     if !key.is_empty() {
         request = request.bearer_auth(key);
     }
@@ -115,7 +155,10 @@ async fn request(
             response.status().as_u16()
         )));
     }
+    let progress = options.map_or(&(|_| {}) as &dyn Fn(Value), |(_, f)| f);
+    let mut decoder = Decoder::default();
     let mut bytes = Vec::new();
+    let mut offset = 0;
     while let Some(chunk) = response.chunk().await.map_err(transport)? {
         if bytes.len() + chunk.len() > 512 * 1024 {
             return Err(RepositoryError::BudgetExceeded {
@@ -123,22 +166,144 @@ async fn request(
             });
         }
         bytes.extend_from_slice(&chunk);
+        if stream {
+            while offset < bytes.len() {
+                let start = offset;
+                let end = bytes[start..]
+                    .iter()
+                    .position(|&b| b == b'\n')
+                    .map(|n| n + start)
+                    .unwrap_or(bytes.len());
+                offset = end;
+                if end == bytes.len() {
+                    break;
+                }
+                let line =
+                    std::str::from_utf8(&bytes[decoder.start..end]).map_err(|_| malformed())?;
+                offset += 1;
+                decoder.start = offset;
+                decoder.line(line.trim_end_matches('\r'), responses, progress)?;
+            }
+        }
     }
-    let malformed = || invalid("模型 API 未返回包含文本的 Chat Completions 响应");
+    if stream {
+        if !decoder.complete || decoder.start != bytes.len() || !decoder.data.is_empty() {
+            return Err(malformed());
+        }
+        return parse_output(ExplanationProvider::Openai, &decoder.text);
+    }
     let result: Value = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
-    let choice = &result["choices"][0];
-    if choice["finish_reason"]
-        .as_str()
-        .is_some_and(|reason| reason != "stop")
-    {
-        return Err(invalid("模型未完整返回结果，请检查模型的输出长度设置"));
-    }
-    parse_output(
-        ExplanationProvider::Openai,
+    usage(&result, progress);
+    let text = if responses {
+        if result["status"] != "completed" {
+            return Err(malformed());
+        }
+        result["output"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|item| item["type"] == "message")
+            .flat_map(|item| item["content"].as_array().into_iter().flatten())
+            .filter(|item| item["type"] == "output_text")
+            .filter_map(|item| item["text"].as_str())
+            .collect::<String>()
+    } else {
+        let choice = &result["choices"][0];
+        if choice["finish_reason"]
+            .as_str()
+            .is_some_and(|reason| reason != "stop")
+        {
+            return Err(malformed());
+        }
         choice["message"]["content"]
             .as_str()
-            .ok_or_else(malformed)?,
-    )
+            .ok_or_else(malformed)?
+            .to_owned()
+    };
+    parse_output(ExplanationProvider::Openai, &text)
+}
+
+fn malformed() -> RepositoryError {
+    invalid("模型 API 响应格式无效或未完整返回，请检查接口类型、流式支持和输出长度")
+}
+
+fn usage(result: &Value, progress: &dyn Fn(Value)) {
+    let u = &result["usage"];
+    for field in ["input_tokens_details", "prompt_tokens_details"] {
+        if let Some(n) = u[field]["cached_tokens"].as_u64() {
+            progress(json!({"cached":n}));
+            break;
+        }
+    }
+}
+
+#[derive(Default)]
+struct Decoder {
+    start: usize,
+    data: String,
+    text: String,
+    complete: bool,
+    stopped: bool,
+}
+impl Decoder {
+    fn line(
+        &mut self,
+        line: &str,
+        responses: bool,
+        progress: &dyn Fn(Value),
+    ) -> Result<(), RepositoryError> {
+        if let Some(data) = line.strip_prefix("data:") {
+            self.data.push_str(data);
+            self.data.push('\n');
+        }
+        if !line.is_empty() || self.data.is_empty() {
+            return Ok(());
+        }
+        let data = std::mem::take(&mut self.data);
+        if data.trim() == "[DONE]" {
+            if !responses {
+                self.complete = self.stopped;
+            }
+            return Ok(());
+        }
+        let event: Value = serde_json::from_str(&data).map_err(|_| malformed())?;
+        if !event["error"].is_null() || self.complete {
+            return Err(malformed());
+        }
+        let delta = if responses {
+            match event["type"].as_str() {
+                Some("response.output_text.delta") => event["delta"].as_str(),
+                Some("response.completed") => {
+                    let result = &event["response"];
+                    if result["status"] != "completed" {
+                        return Err(malformed());
+                    }
+                    usage(result, progress);
+                    self.complete = true;
+                    None
+                }
+                Some("response.failed" | "response.incomplete" | "error") => {
+                    return Err(malformed())
+                }
+                _ => None,
+            }
+        } else {
+            usage(&event, progress);
+            let choice = &event["choices"][0];
+            if let Some(reason) = choice["finish_reason"].as_str() {
+                if reason != "stop" {
+                    return Err(malformed());
+                }
+                self.stopped = true;
+            }
+            choice["delta"]["content"].as_str()
+        };
+        if let Some(text) = delta.filter(|t| !t.is_empty()) {
+            self.text.push_str(text);
+            progress(json!({"delta":text}));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -148,6 +313,37 @@ mod tests {
         io::{BufRead, BufReader, Read, Write},
         net::TcpListener,
     };
+
+    #[test]
+    fn streams_require_completion_and_never_publish_reasoning() {
+        for (responses, event) in [
+            (true, json!({"type":"response.incomplete"})),
+            (true, json!({"type":"response.failed"})),
+            (false, json!({"choices":[{"finish_reason":"length"}]})),
+            (false, json!({"error":{"message":"private"}})),
+        ] {
+            let mut decoder = Decoder::default();
+            let reject = |_| panic!("unexpected progress");
+            decoder
+                .line(&format!("data: {event}"), responses, &reject)
+                .unwrap();
+            assert!(decoder.line("", responses, &reject).is_err());
+            assert!(!decoder.complete);
+        }
+        let mut decoder = Decoder::default();
+        for line in [
+            r#"data: {"choices":[{"delta":{"reasoning_content":"private"}}]}"#,
+            "",
+            "data: [DONE]",
+            "",
+        ] {
+            decoder
+                .line(line, false, &|_| panic!("unexpected progress"))
+                .unwrap();
+        }
+        assert!(!decoder.complete);
+        assert!(decoder.text.is_empty());
+    }
 
     #[test]
     fn accepts_https_and_loopback_http_without_embedded_credentials() {

@@ -2,6 +2,14 @@ use crate::{ExplanationProvider, ExplanationSide, LocalApiConnection};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+#[derive(Clone, Copy, Deserialize, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum BriefEffort {
+    Low,
+    Medium,
+    High,
+}
+
 #[derive(Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BriefSource {
@@ -12,6 +20,13 @@ pub struct BriefSource {
 #[derive(Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BriefOptions {
+    #[serde(default)]
+    pub responses: bool,
+    #[serde(default)]
+    pub stream: bool,
+    pub effort: Option<BriefEffort>,
+    #[serde(default)]
+    pub by_module: bool,
     pub sources: Vec<BriefSource>,
     pub intent: String,
     pub template: String,

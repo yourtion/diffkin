@@ -55,7 +55,7 @@ def observe(process, output):
             print(f'{changed - start:.1f}s', json.dumps(last, ensure_ascii=False), flush=True)
         if exited:
             return process.returncode == 0 and bool(last and last.get('complete'))
-        limit = {'brief-send': 150, 'quiz-send': 310}.get((last or {}).get('stage'), 45)
+        limit = {'brief-send': 150, 'stream': 150, 'quiz-send': 310}.get((last or {}).get('stage'), 45)
         if time.monotonic() - changed > limit:
             raise SystemExit('No progress in native UI. Check the last stage and window visibility.')
         time.sleep(0.25)
@@ -65,6 +65,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('base_url')
     parser.add_argument('model')
+    parser.add_argument('--stream-protocol', choices=['responses', 'chat'])
     args = parser.parse_args()
     url = urlsplit(args.base_url)
     if url.scheme != 'https' or not url.hostname or url.username is not None or url.query or url.fragment:
@@ -72,7 +73,7 @@ def main():
     binary = ROOT / 'target/debug/diffkin-desktop'
     with tempfile.TemporaryDirectory(prefix='diffkin-review-') as tmp:
         repo = Path(tmp).resolve()
-        config = dict(spec=fixture(repo), baseUrl=args.base_url, model=args.model)
+        config = dict(spec=fixture(repo), baseUrl=args.base_url, model=args.model, streamProtocol=args.stream_protocol)
         output = repo / 'result.json'
         env = dict(os.environ, DIFFKIN_LIVE_REVIEW='1', DIFFKIN_BENCH_CONFIG=json.dumps(config),
                    DIFFKIN_BENCH_OUTPUT=str(output))

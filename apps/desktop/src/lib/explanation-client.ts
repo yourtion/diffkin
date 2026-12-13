@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   BriefOptions,
   BriefPreview,
@@ -19,8 +19,15 @@ import type {
 export const explanationClient = {
   briefPrepare: (options: BriefOptions, jobId: string): Promise<BriefPreview> =>
     invoke("brief_prepare", { options, jobId }),
-  briefRun: (request: BriefRequest, jobId: string): Promise<BriefAnswer> =>
-    invoke("brief_run", { request, jobId }),
+  briefRun: (
+    request: BriefRequest,
+    jobId: string,
+    onProgress: (event: { delta?: string; cached?: number }) => void,
+  ): Promise<BriefAnswer> => {
+    const progress = new Channel<{ delta?: string; cached?: number }>();
+    progress.onmessage = onProgress;
+    return invoke("brief_run", { request, jobId, progress });
+  },
   prepare: (
     comparisonId: string,
     fileId: string,

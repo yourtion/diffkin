@@ -106,6 +106,8 @@ flowchart LR
 
 ## 6. ① 速览（Brief）：30 秒看懂这次改动
 
+开发分支已在 AI 速览支持 Chat Completions 和 Responses，可选择推理深度、流式输出和按目录分批。详见[协议边界、分批策略与实测数据](acceptance/openai-protocols.md)。
+
 ### 6.1 页面结构
 
 ```

@@ -61,7 +61,7 @@
     throw new Error("Too many questions");
   }
   try {
-    const { spec, baseUrl, model } = await control("config");
+    const { spec, baseUrl, model, streamProtocol } = await control("config");
     check(new URL(baseUrl).protocol === "https:" && !!model);
     await stage("comparison");
     await click("开始审查");
@@ -92,6 +92,14 @@
     const key = await control("live-key");
     await change(password, key);
     await change(find(".brief-settings textarea", brief), "请复核分享时的脱敏边界，引用修改行。");
+    if (streamProtocol) {
+      const [, protocol, effort] = brief.querySelectorAll(".brief-settings select");
+      await change(protocol, streamProtocol);
+      await change(effort, "low");
+      for (const box of brief.querySelectorAll('.brief-settings input[type="checkbox"]'))
+        box.click();
+      await delay();
+    }
     await stage("brief-preview");
     await click("准备发送预览", brief);
     await wait(() => button("确认发送 1 批", brief));
@@ -108,7 +116,14 @@
     check(url.value === baseUrl && id.value === model && password.value === key);
     await stage("brief-send");
     await click("确认发送 1 批", brief);
-    report.briefTick = await checkTimer(brief, 120);
+    if (streamProtocol) {
+      await wait(() => find("[data-stream]", brief) || find('[role="alert"]', brief), 130000);
+      check(!!find("[data-stream]", brief));
+      await stage("stream");
+    }
+    report.briefTick = streamProtocol
+      ? !!find('[role="timer"]', brief)
+      : await checkTimer(brief, 120);
     await wait(
       () => brief.textContent.includes("已完成 1/1 批") || find('[role="alert"]', brief),
       130000,

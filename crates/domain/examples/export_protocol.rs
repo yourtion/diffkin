@@ -69,6 +69,7 @@ fn main() -> std::io::Result<()> {
         LocalApiConnection::decl(&config),
         ExplanationRequest::decl(&config),
         BriefSource::decl(&config),
+        BriefEffort::decl(&config),
         BriefOptions::decl(&config),
         BriefBatch::decl(&config),
         BriefPreview::decl(&config),

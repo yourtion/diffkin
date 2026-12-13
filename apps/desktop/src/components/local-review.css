@@ -123,3 +123,7 @@
   overflow-wrap: anywhere;
   background: var(--surface);
 }
+.brief-settings label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+}

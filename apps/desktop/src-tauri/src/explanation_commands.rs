@@ -239,6 +239,7 @@ pub async fn brief_prepare(
 
 #[tauri::command]
 pub async fn brief_run(
+    progress: tauri::ipc::Channel<serde_json::Value>,
     request: diffkin_domain::BriefRequest,
     job_id: String,
     state: State<'_, Shared>,
@@ -257,7 +258,11 @@ pub async fn brief_run(
         state.inner(),
         explanations.gate.clone(),
         job_id,
-        move |token| diffkin_explanation::brief::run(&prepared, &request, token),
+        move |token| {
+            diffkin_explanation::brief::run_with_progress(&prepared, &request, token, &|event| {
+                let _ = progress.send(event);
+            })
+        },
     )
     .await
 }

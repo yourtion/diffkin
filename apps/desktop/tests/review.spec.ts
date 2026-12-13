@@ -128,6 +128,7 @@ async function bridge(
       Object.defineProperty(window, "__DIFFKIN_TEST_CALLS__", { value: calls });
       Object.defineProperty(window, "__TAURI_INTERNALS__", {
         value: {
+          transformCallback: () => 1,
           invoke: async (command: string, args: Record<string, unknown>) => {
             calls.push(command);
             if (command === "preferences_load" || command === "preferences_save") return null;
@@ -281,6 +282,13 @@ async function bridge(
             }
             if (command === "brief_run") {
               const { batch } = args.request as { batch: number };
+              if (
+                (window as unknown as { briefOptions: { stream: boolean } }).briefOptions.stream
+              ) {
+                const progress = args.progress as { onmessage: (event: unknown) => void };
+                progress.onmessage({ delta: "未完成片段" });
+                progress.onmessage({ cached: 128 });
+              }
               if (options.briefDelay)
                 await new Promise((resolve) => setTimeout(resolve, options.briefDelay));
               if (batch === 1 && calls.filter((c) => c === "brief_run").length === 2)
@@ -1757,4 +1765,24 @@ test("quiz marks all disputed as ungraded and reanswers locally", async ({ page 
     () => (window as unknown as { __DIFFKIN_TEST_CALLS__: string[] }).__DIFFKIN_TEST_CALLS__,
   );
   expect(calls.filter((c) => c === "quiz_generate")).toHaveLength(1);
+});
+
+test("brief protocol and grouping changes invalidate the approved preview", async ({ page }) => {
+  await bridge(page, { briefDelay: 600 });
+  const panel = await prepareBrief(page);
+  await panel.getByLabel("速览接口").selectOption("responses");
+  await expect(panel.locator(".brief-preview")).toHaveCount(0);
+  await panel.getByLabel("推理深度").selectOption("low");
+  await panel.getByLabel("流式输出").check();
+  await panel.getByLabel("按目录分批").check();
+  await panel.getByRole("button", { name: "准备发送预览" }).click();
+  await expect(panel).toContainText("已完成 0/2 批");
+  expect(
+    await page.evaluate(() => (window as unknown as { briefOptions: unknown }).briefOptions),
+  ).toMatchObject({ responses: true, stream: true, byModule: true, effort: "low" });
+  await panel.getByRole("button", { name: "确认发送 2 批" }).click();
+  await expect(panel.locator("[data-stream]")).toHaveText("未完成片段");
+  await expect(panel.getByRole("alert")).toContainText("连接超时");
+  await expect(panel.locator("[data-stream]")).toHaveCount(0);
+  await expect(panel).toContainText("前缀命中 128 token");
 });
